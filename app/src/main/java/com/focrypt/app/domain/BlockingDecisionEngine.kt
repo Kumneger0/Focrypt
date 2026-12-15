@@ -4,6 +4,7 @@ import java.time.ZonedDateTime
 
 enum class BlockSource {
     USER_SCHEDULE,
+    QUICK_LOCK,
     TAMPER_PROTECTION,
 }
 
@@ -22,6 +23,7 @@ sealed class BlockDecision {
         val activeSchedules: List<BlockSchedule>,
         val source: BlockSource,
         val tamperReason: TamperBlockReason? = null,
+        val quickLockEndsAtEpochMs: Long = 0L,
     ) : BlockDecision()
 
     data class Allowed(val reason: AllowReason) : BlockDecision()
@@ -70,6 +72,16 @@ class BlockingDecisionEngine(
 
         tamperPolicy.evaluateTamperBlock(context, config, active, nowEpochMs)?.let { return it }
 
+        val quickLock = config.quickLock
+        if (quickLock != null && quickLock.isActive(nowEpochMs) && packageName in quickLock.blockedPackages) {
+            return BlockDecision.Blocked(
+                packageName = packageName,
+                activeSchedules = emptyList(),
+                source = BlockSource.QUICK_LOCK,
+                quickLockEndsAtEpochMs = quickLock.endsAtEpochMs,
+            )
+        }
+
         if (active.isEmpty()) {
             return BlockDecision.Allowed(AllowReason.NO_ACTIVE_SCHEDULE)
         }
@@ -96,6 +108,41 @@ class BlockingDecisionEngine(
             activeSchedules = enforcingSchedules,
             source = BlockSource.USER_SCHEDULE,
         )
+    }
+
+    fun evaluateVisibleWindows(
+        primaryContext: ForegroundContext,
+        visiblePackages: List<String>,
+        config: BlockerConfig,
+        now: ZonedDateTime,
+        systemExemptPackages: Set<String> = emptySet(),
+    ): BlockDecision {
+        val primaryDecision = evaluate(
+            context = primaryContext,
+            config = config,
+            now = now,
+            systemExemptPackages = systemExemptPackages,
+        )
+        if (primaryDecision is BlockDecision.Blocked) {
+            return primaryDecision
+        }
+
+        val seen = HashSet<String>()
+        primaryContext.packageName?.takeIf { it.isNotBlank() }?.let { seen.add(it) }
+
+        for (pkg in visiblePackages) {
+            if (pkg.isBlank() || !seen.add(pkg)) continue
+            val secondary = evaluate(
+                context = ForegroundContext(packageName = pkg),
+                config = config,
+                now = now,
+                systemExemptPackages = systemExemptPackages,
+            )
+            if (secondary is BlockDecision.Blocked) {
+                return secondary
+            }
+        }
+        return primaryDecision
     }
 
     fun canModifyConfiguration(config: BlockerConfig, now: ZonedDateTime): Boolean {

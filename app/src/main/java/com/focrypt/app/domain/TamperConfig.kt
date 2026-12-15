@@ -7,25 +7,16 @@ data class TamperConfig(
     val blockDeveloperOptions: Boolean = true,
     val blockDateAndTime: Boolean = true,
     val blockLanguageSettings: Boolean = true,
-    val temporaryUnlockUntilEpochMs: Long = 0L,
+    val blockAppStores: Boolean = false,
+    val allowTightenWithoutPasscode: Boolean = false,
+    val failedPasscodeAttempts: Int = 0,
+    val passcodeLockoutUntilEpochMs: Long = 0L,
 ) {
     fun isConfigured(): Boolean {
         return enabled && passcodeHash.isNotBlank() && passcodeSalt.isNotBlank()
     }
 
-    fun isLocked(nowEpochMs: Long): Boolean {
-        return isConfigured() && nowEpochMs >= temporaryUnlockUntilEpochMs
-    }
-
-    fun isTemporarilyUnlocked(nowEpochMs: Long): Boolean {
-        return isConfigured() && nowEpochMs < temporaryUnlockUntilEpochMs
-    }
-
-    fun remainingUnlockMs(nowEpochMs: Long): Long {
-        return if (isTemporarilyUnlocked(nowEpochMs)) {
-            (temporaryUnlockUntilEpochMs - nowEpochMs).coerceAtLeast(0L)
-        } else {
-            0L
-        }
+    fun isLocked(): Boolean {
+        return isConfigured()
     }
 }

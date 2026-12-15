@@ -21,6 +21,7 @@ import com.focrypt.app.admin.SystemSecurityStatusHelper
 import com.focrypt.app.domain.BlockSchedule
 import com.focrypt.app.domain.BlockerConfig
 import com.focrypt.app.domain.BreakStatus
+import com.focrypt.app.domain.ScheduleTighteningChecker
 import com.focrypt.app.domain.formatMinutesCeil
 import com.focrypt.app.service.AccessibilityStatusHelper
 import java.time.ZonedDateTime
@@ -36,6 +37,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var breakActions: LinearLayout
     private lateinit var btnEndBreakMain: Button
     private lateinit var homeUsbWarningBanner: LinearLayout
+    private lateinit var quickLockStatusText: TextView
+    private lateinit var btnStartQuickLock: Button
+    private lateinit var btnStopQuickLock: Button
 
     private lateinit var btnAddSchedule: Button
     private lateinit var schedulesEmptyCard: LinearLayout
@@ -64,6 +68,9 @@ class MainActivity : AppCompatActivity() {
         breakActions = findViewById(R.id.breakActions)
         btnEndBreakMain = findViewById(R.id.btnEndBreakMain)
         homeUsbWarningBanner = findViewById(R.id.homeUsbWarningBanner)
+        quickLockStatusText = findViewById(R.id.quickLockStatusText)
+        btnStartQuickLock = findViewById(R.id.btnStartQuickLock)
+        btnStopQuickLock = findViewById(R.id.btnStopQuickLock)
 
         btnAddSchedule = findViewById(R.id.btnAddSchedule)
         schedulesEmptyCard = findViewById(R.id.schedulesEmptyCard)
@@ -77,21 +84,45 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
 
+        registerPasscodeResultListeners()
+
         scheduleAdapter = ScheduleAdapter(
             onClick = { schedule ->
-                if (!ensureConfigurationEditable()) return@ScheduleAdapter
-                if (supportFragmentManager.findFragmentByTag(ScheduleEditorDialog.TAG) == null) {
-                    ScheduleEditorDialog.newInstance(schedule)
-                        .show(supportFragmentManager, ScheduleEditorDialog.TAG)
+                val config = (application as FocryptApp).configRepository.getConfig()
+                if (config.tamperConfig.isLocked() && config.tamperConfig.allowTightenWithoutPasscode) {
+                    openScheduleEditor(schedule, requirePasscodeOnWeaken = true)
+                    return@ScheduleAdapter
+                }
+                val payload = Bundle().apply { putString(EXTRA_SCHEDULE_ID, schedule.id) }
+                runWithPasscodeGuard(
+                    requestKey = REQ_EDIT_SCHEDULE,
+                    subtitleRes = R.string.tamper_verify_edit_schedule,
+                    payload = payload,
+                ) {
+                    openScheduleEditor(schedule)
                 }
             },
             onToggleEnabled = { schedule, enabled ->
-                if (!ensureConfigurationEditable()) {
-                    renderState()
+                val app = application as FocryptApp
+                val config = app.configRepository.getConfig()
+                if (ScheduleTighteningChecker.canToggleScheduleWithoutPasscode(config, enabled)) {
+                    app.configRepository.setScheduleEnabled(schedule.id, enabled)
                     return@ScheduleAdapter
                 }
-                (application as FocryptApp).configRepository
-                    .setScheduleEnabled(schedule.id, enabled)
+                val payload = Bundle().apply {
+                    putString(EXTRA_SCHEDULE_ID, schedule.id)
+                    putBoolean(EXTRA_ENABLED, enabled)
+                }
+                val immediate = runWithPasscodeGuard(
+                    requestKey = REQ_TOGGLE_SCHEDULE,
+                    subtitleRes = R.string.tamper_verify_toggle_schedule,
+                    payload = payload,
+                ) {
+                    app.configRepository.setScheduleEnabled(schedule.id, enabled)
+                }
+                if (!immediate) {
+                    renderState()
+                }
             },
             onStartBreak = { schedule, durationMinutes ->
                 (application as FocryptApp).configRepository
@@ -117,11 +148,34 @@ class MainActivity : AppCompatActivity() {
             (application as FocryptApp).configRepository.endAllActiveBreaks()
         }
 
+        btnStartQuickLock.setOnClickListener {
+            if (supportFragmentManager.findFragmentByTag(QuickLockDialog.TAG) == null) {
+                QuickLockDialog.newInstance()
+                    .show(supportFragmentManager, QuickLockDialog.TAG)
+            }
+        }
+
+        btnStopQuickLock.setOnClickListener {
+            runWithPasscodeGuard(
+                requestKey = REQ_STOP_QUICK_LOCK,
+                subtitleRes = R.string.tamper_verify_stop_quick_lock,
+                isDestructive = true,
+            ) {
+                (application as FocryptApp).configRepository.stopQuickLock()
+            }
+        }
+
         btnAddSchedule.setOnClickListener {
-            if (!ensureConfigurationEditable()) return@setOnClickListener
-            if (supportFragmentManager.findFragmentByTag(ScheduleEditorDialog.TAG) == null) {
-                ScheduleEditorDialog.newInstance(null)
-                    .show(supportFragmentManager, ScheduleEditorDialog.TAG)
+            val config = (application as FocryptApp).configRepository.getConfig()
+            if (ScheduleTighteningChecker.canAddScheduleWithoutPasscode(config)) {
+                openScheduleEditor(null)
+                return@setOnClickListener
+            }
+            runWithPasscodeGuard(
+                requestKey = REQ_ADD_SCHEDULE,
+                subtitleRes = R.string.tamper_verify_add_schedule,
+            ) {
+                openScheduleEditor(null)
             }
         }
 
@@ -146,17 +200,62 @@ class MainActivity : AppCompatActivity() {
         super.onStop()
     }
 
-    private fun ensureConfigurationEditable(): Boolean {
+    private fun registerPasscodeResultListeners() {
+        supportFragmentManager.setFragmentResultListener(REQ_ADD_SCHEDULE, this) { _, _ ->
+            openScheduleEditor(null)
+        }
+        supportFragmentManager.setFragmentResultListener(REQ_EDIT_SCHEDULE, this) { _, result ->
+            val id = result.getString(EXTRA_SCHEDULE_ID) ?: return@setFragmentResultListener
+            val schedule = (application as FocryptApp).configRepository.getConfig()
+                .schedules
+                .firstOrNull { it.id == id }
+                ?: return@setFragmentResultListener
+            openScheduleEditor(schedule)
+        }
+        supportFragmentManager.setFragmentResultListener(REQ_TOGGLE_SCHEDULE, this) { _, result ->
+            val id = result.getString(EXTRA_SCHEDULE_ID) ?: return@setFragmentResultListener
+            val enabled = result.getBoolean(EXTRA_ENABLED, true)
+            (application as FocryptApp).configRepository.setScheduleEnabled(id, enabled)
+        }
+        supportFragmentManager.setFragmentResultListener(REQ_STOP_QUICK_LOCK, this) { _, _ ->
+            (application as FocryptApp).configRepository.stopQuickLock()
+        }
+    }
+
+    private fun openScheduleEditor(
+        schedule: BlockSchedule?,
+        requirePasscodeOnWeaken: Boolean = false,
+    ) {
+        if (supportFragmentManager.findFragmentByTag(ScheduleEditorDialog.TAG) == null) {
+            ScheduleEditorDialog.newInstance(schedule, requirePasscodeOnWeaken)
+                .show(supportFragmentManager, ScheduleEditorDialog.TAG)
+        }
+    }
+
+    private fun runWithPasscodeGuard(
+        requestKey: String,
+        subtitleRes: Int,
+        payload: Bundle = Bundle(),
+        isDestructive: Boolean = false,
+        action: () -> Unit,
+    ): Boolean {
         val app = application as FocryptApp
         val config = app.configRepository.getConfig()
         val editable = app.decisionEngine.canModifyConfiguration(config, ZonedDateTime.now())
-        if (!editable) {
-            if (supportFragmentManager.findFragmentByTag(PasscodeVerifyDialog.TAG) == null) {
-                PasscodeVerifyDialog.newInstance()
-                    .show(supportFragmentManager, PasscodeVerifyDialog.TAG)
-            }
+        if (editable) {
+            action()
+            return true
         }
-        return editable
+        if (supportFragmentManager.findFragmentByTag(PasscodeVerifyDialog.TAG) == null) {
+            PasscodeVerifyDialog.newInstance(
+                requestKey = requestKey,
+                subtitle = getString(subtitleRes),
+                confirmLabel = if (isDestructive) getString(R.string.btn_stop_quick_lock) else getString(R.string.btn_continue),
+                isDestructive = isDestructive,
+                payload = payload,
+            ).show(supportFragmentManager, PasscodeVerifyDialog.TAG)
+        }
+        return false
     }
 
     private fun renderState() {
@@ -190,6 +289,8 @@ class MainActivity : AppCompatActivity() {
             SystemSecurityStatusHelper.isUsbDebuggingEnabled(this)
         homeUsbWarningBanner.visibility = if (showUsbBanner) View.VISIBLE else View.GONE
 
+        renderQuickLockCard(config)
+
         if (config.schedules.isEmpty()) {
             schedulesEmptyCard.visibility = View.VISIBLE
             schedulesRecyclerView.visibility = View.GONE
@@ -212,6 +313,8 @@ class MainActivity : AppCompatActivity() {
 
         val readySchedules = config.schedules.filter { it.enabled && it.blockedPackages.isNotEmpty() }
         val activeWithApps = activeSchedules.filter { it.blockedPackages.isNotEmpty() }
+        val nowMs = System.currentTimeMillis()
+        val activeQuickLock = config.quickLock?.takeIf { it.isActive(nowMs) }
 
         when {
             !serviceEnabled -> {
@@ -236,7 +339,7 @@ class MainActivity : AppCompatActivity() {
                 statusActions.visibility = View.VISIBLE
             }
 
-            readySchedules.isEmpty() -> {
+            readySchedules.isEmpty() && activeQuickLock == null -> {
                 applyStatusStyle(
                     bgRes = R.color.status_setup_bg,
                     borderRes = R.color.status_setup_border,
@@ -244,19 +347,19 @@ class MainActivity : AppCompatActivity() {
                 )
                 statusTitle.setText(R.string.status_setup_title)
                 statusBody.text = if (config.schedules.isEmpty()) {
-                    "Add a schedule and select apps inside it to begin blocking."
+                    "Add a schedule or start Quick Focus Lock to begin blocking."
                 } else {
                     "Enable a schedule and select apps inside it to begin blocking."
                 }
                 statusActions.visibility = View.GONE
             }
 
-            activeWithApps.isNotEmpty() -> {
+            activeWithApps.isNotEmpty() || activeQuickLock != null -> {
                 statusActions.visibility = View.GONE
                 val enforcing = activeWithApps.filterNot { breakStatuses[it.id] is BreakStatus.OnBreak }
                 val onBreakSchedules = activeWithApps.filter { breakStatuses[it.id] is BreakStatus.OnBreak }
 
-                if (enforcing.isEmpty()) {
+                if (enforcing.isEmpty() && activeQuickLock == null) {
                     val minRemainingMs = onBreakSchedules
                         .mapNotNull { (breakStatuses[it.id] as? BreakStatus.OnBreak)?.remainingMs }
                         .minOrNull() ?: 0L
@@ -281,12 +384,18 @@ class MainActivity : AppCompatActivity() {
                     textRes = R.color.status_active_text,
                 )
                 statusTitle.setText(R.string.status_active_title)
-                val blockedAppsCount = enforcing.flatMapTo(HashSet()) { it.blockedPackages }.size
+                val blockedSet = enforcing.flatMapTo(HashSet()) { it.blockedPackages }
+                activeQuickLock?.let { blockedSet.addAll(it.blockedPackages) }
+                val blockedAppsCount = blockedSet.size
                 val appWord = if (blockedAppsCount == 1) "app" else "apps"
-                val names = enforcing.joinToString(", ") {
-                    it.name.ifBlank { getString(R.string.editor_default_name) }
+                val sources = ArrayList<String>(enforcing.size + 1)
+                if (activeQuickLock != null) {
+                    sources.add(getString(R.string.quick_lock_title))
                 }
-                val base = "Blocking $blockedAppsCount $appWord under: $names."
+                for (sched in enforcing) {
+                    sources.add(sched.name.ifBlank { getString(R.string.editor_default_name) })
+                }
+                val base = "Blocking $blockedAppsCount $appWord under: ${sources.joinToString(", ")}."
                 statusBody.text = if (onBreakSchedules.isNotEmpty()) {
                     "$base (${onBreakSchedules.size} other schedule on break.)"
                 } else {
@@ -310,6 +419,26 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun renderQuickLockCard(config: BlockerConfig) {
+        val nowMs = System.currentTimeMillis()
+        val activeQuickLock = config.quickLock?.takeIf { it.isActive(nowMs) }
+        if (activeQuickLock != null) {
+            quickLockStatusText.text = getString(
+                R.string.quick_lock_active_format,
+                activeQuickLock.blockedPackages.size,
+                formatMinutesCeil(activeQuickLock.remainingMs(nowMs)),
+            )
+            quickLockStatusText.setTextColor(ContextCompat.getColor(this, R.color.status_active_text))
+            btnStartQuickLock.visibility = View.GONE
+            btnStopQuickLock.visibility = View.VISIBLE
+        } else {
+            quickLockStatusText.setText(R.string.quick_lock_idle)
+            quickLockStatusText.setTextColor(ContextCompat.getColor(this, R.color.text_muted))
+            btnStartQuickLock.visibility = View.VISIBLE
+            btnStopQuickLock.visibility = View.GONE
+        }
+    }
+
     private fun applyStatusStyle(bgRes: Int, borderRes: Int, textRes: Int) {
         val density = resources.displayMetrics.density
         val shape = GradientDrawable().apply {
@@ -322,5 +451,15 @@ class MainActivity : AppCompatActivity() {
         val textColor = ContextCompat.getColor(this, textRes)
         statusTitle.setTextColor(textColor)
         statusBody.setTextColor(textColor)
+    }
+
+    companion object {
+        private const val REQ_ADD_SCHEDULE = "req_add_schedule"
+        private const val REQ_EDIT_SCHEDULE = "req_edit_schedule"
+        private const val REQ_TOGGLE_SCHEDULE = "req_toggle_schedule"
+        private const val REQ_STOP_QUICK_LOCK = "req_stop_quick_lock"
+
+        private const val EXTRA_SCHEDULE_ID = "extra_schedule_id"
+        private const val EXTRA_ENABLED = "extra_enabled"
     }
 }

@@ -2,6 +2,7 @@ package com.focrypt.app.data
 
 import com.focrypt.app.domain.BlockSchedule
 import com.focrypt.app.domain.BlockerConfig
+import com.focrypt.app.domain.QuickLockSession
 import com.focrypt.app.domain.ScheduleBreakState
 import com.focrypt.app.domain.TamperConfig
 import org.junit.Assert.assertEquals
@@ -44,7 +45,10 @@ class ConfigSerializerTest {
                 blockDeveloperOptions = true,
                 blockDateAndTime = false,
                 blockLanguageSettings = true,
-                temporaryUnlockUntilEpochMs = 1_700_000_500_000L,
+                blockAppStores = true,
+                allowTightenWithoutPasscode = true,
+                failedPasscodeAttempts = 3,
+                passcodeLockoutUntilEpochMs = 1_700_000_999_000L,
             ),
             breakStates = mapOf(
                 "s1" to ScheduleBreakState(
@@ -52,6 +56,11 @@ class ConfigSerializerTest {
                     lastBreakEndedAtEpochMs = 1_700_000_600_000L,
                 ),
             ),
+            quickLock = QuickLockSession(
+                blockedPackages = setOf("com.example.reddit"),
+                endsAtEpochMs = 1_700_003_600_000L,
+            ),
+            watchdogAlertsEnabled = true,
         )
 
         val json = ConfigSerializer.serialize(original)
@@ -267,5 +276,25 @@ class ConfigSerializerTest {
         assertEquals(0, restored[0].breakIntervalMinutes)
         assertEquals(0, restored[1].breakDurationMinutes)
         assertEquals(0, restored[1].breakIntervalMinutes)
+    }
+
+    @Test
+    fun legacyTemporaryUnlockFieldIsIgnoredAndConfigRemainsLocked() {
+        val legacyJson = """
+            {
+              "schemaVersion": 4,
+              "schedules": [],
+              "tamper": {
+                "enabled": true,
+                "passcodeHash": "hashBase64==",
+                "passcodeSalt": "saltBase64==",
+                "temporaryUnlockUntilEpochMs": 9999999999999
+              }
+            }
+        """.trimIndent()
+
+        val restored = ConfigSerializer.deserialize(legacyJson)
+        assertTrue(restored.tamperConfig.isConfigured())
+        assertTrue(restored.tamperConfig.isLocked())
     }
 }

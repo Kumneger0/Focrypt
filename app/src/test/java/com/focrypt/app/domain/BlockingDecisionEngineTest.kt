@@ -210,4 +210,97 @@ class BlockingDecisionEngineTest {
         assertTrue(igOverlap is BlockDecision.Blocked)
         assertEquals(listOf("strict-ig"), (igOverlap as BlockDecision.Blocked).activeSchedules.map { it.id })
     }
+
+    @Test
+    fun evaluateVisibleWindowsDetectsBlockedAppInSplitScreenOrPopupWindow() {
+        val engine = BlockingDecisionEngine(
+            selfPackageName = selfPkg,
+            tamperPolicy = PasswordTamperPolicy(selfPackageName = selfPkg, selfAppName = "Focrypt"),
+        )
+        val nowMs = now.toInstant().toEpochMilli()
+        val morningWithBreaks = morningSchedule.copy(
+            breakDurationMinutes = 10,
+            breakIntervalMinutes = 30,
+        )
+        val youtubeStrict = BlockSchedule(
+            id = "strict-yt",
+            name = "YouTube Strict",
+            enabled = true,
+            daysOfWeek = setOf(DayOfWeek.TUESDAY),
+            startMinuteOfDay = 9 * 60,
+            endMinuteOfDay = 12 * 60,
+            blockedPackages = setOf("com.example.youtube"),
+        )
+        val config = BlockerConfig(
+            schedules = listOf(morningWithBreaks, youtubeStrict),
+            breakStates = mapOf(
+                morningWithBreaks.id to ScheduleBreakState(
+                    activeBreakUntilEpochMs = nowMs + 5 * 60_000L,
+                    lastBreakEndedAtEpochMs = nowMs + 5 * 60_000L,
+                ),
+            ),
+        )
+
+        // Primary window is allowed (Calculator or Instagram on break), secondary split window is blocked YouTube
+        val splitBlocked = engine.evaluateVisibleWindows(
+            primaryContext = ForegroundContext(packageName = "com.example.instagram"),
+            visiblePackages = listOf("com.example.instagram", "com.example.youtube"),
+            config = config,
+            now = now,
+        )
+        assertTrue(splitBlocked is BlockDecision.Blocked)
+        assertEquals("com.example.youtube", (splitBlocked as BlockDecision.Blocked).packageName)
+        assertEquals(listOf("strict-yt"), splitBlocked.activeSchedules.map { it.id })
+
+        // Secondary window allowed -> preserves primary Allowed decision
+        val allAllowed = engine.evaluateVisibleWindows(
+            primaryContext = ForegroundContext(packageName = "com.example.instagram"),
+            visiblePackages = listOf("com.example.instagram", "com.android.calculator2"),
+            config = config,
+            now = now,
+        )
+        assertEquals(BlockDecision.Allowed(AllowReason.ON_BREAK), allAllowed)
+    }
+
+    @Test
+    fun quickLockBlocksWhileActiveAllowsAfterExpiryAndOverridesScheduleBreaks() {
+        val engine = BlockingDecisionEngine(selfPackageName = selfPkg)
+        val nowMs = now.toInstant().toEpochMilli()
+        val morningWithBreak = morningSchedule.copy(
+            breakDurationMinutes = 10,
+            breakIntervalMinutes = 30,
+        )
+        val quickLock = QuickLockSession(
+            blockedPackages = setOf("com.example.instagram", "com.example.reddit"),
+            endsAtEpochMs = nowMs + 60 * 60_000L,
+        )
+        val config = BlockerConfig(
+            schedules = listOf(morningWithBreak),
+            breakStates = mapOf(
+                morningWithBreak.id to ScheduleBreakState(
+                    activeBreakUntilEpochMs = nowMs + 10 * 60_000L,
+                    lastBreakEndedAtEpochMs = nowMs + 10 * 60_000L,
+                ),
+            ),
+            quickLock = quickLock,
+        )
+
+        // Reddit is blocked by Quick Lock even though no recurring schedule includes it
+        val reddit = engine.evaluate("com.example.reddit", null, config, now)
+        assertTrue(reddit is BlockDecision.Blocked)
+        assertEquals(BlockSource.QUICK_LOCK, (reddit as BlockDecision.Blocked).source)
+        assertEquals(quickLock.endsAtEpochMs, reddit.quickLockEndsAtEpochMs)
+
+        // Instagram is STILL blocked by Quick Lock even though Morning schedule is on break
+        val ig = engine.evaluate("com.example.instagram", null, config, now)
+        assertTrue(ig is BlockDecision.Blocked)
+        assertEquals(BlockSource.QUICK_LOCK, (ig as BlockDecision.Blocked).source)
+
+        // After Quick Lock expires (exact boundary at 11:30 while Morning is still active), Reddit is allowed
+        val afterExpiry = now.plusHours(1)
+        assertEquals(
+            BlockDecision.Allowed(AllowReason.NOT_BLOCKED),
+            engine.evaluate("com.example.reddit", null, config, afterExpiry),
+        )
+    }
 }

@@ -21,6 +21,7 @@ import com.focrypt.app.FocryptApp
 import com.focrypt.app.R
 import com.focrypt.app.data.InstalledAppsRepository
 import com.focrypt.app.domain.BlockSchedule
+import com.focrypt.app.domain.ScheduleTighteningChecker
 import java.time.DayOfWeek
 import java.time.format.TextStyle
 import java.util.Locale
@@ -30,6 +31,7 @@ class ScheduleEditorDialog : DialogFragment() {
 
     private var scheduleId: String = ""
     private var isEditing: Boolean = false
+    private var requirePasscodeOnWeaken: Boolean = false
     private var scheduleEnabled: Boolean = true
     private var startMinuteOfDay: Int = DEFAULT_START_MINUTE
     private var endMinuteOfDay: Int = DEFAULT_END_MINUTE
@@ -69,6 +71,7 @@ class ScheduleEditorDialog : DialogFragment() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        requirePasscodeOnWeaken = arguments?.getBoolean(ARG_REQUIRE_PASSCODE_ON_WEAKEN, false) == true
         if (savedInstanceState != null) {
             scheduleId = savedInstanceState.getString(STATE_ID, "")
             isEditing = savedInstanceState.getBoolean(STATE_EDITING, false)
@@ -208,66 +211,60 @@ class ScheduleEditorDialog : DialogFragment() {
             }
         }
 
+        childFragmentManager.setFragmentResultListener(REQ_CONFIRM_WEAKEN_SAVE, this) { _, _ ->
+            val schedule = buildValidatedScheduleFromInputs() ?: return@setFragmentResultListener
+            (requireActivity().application as FocryptApp)
+                .configRepository
+                .upsertSchedule(schedule)
+            dismiss()
+        }
+        childFragmentManager.setFragmentResultListener(REQ_CONFIRM_DELETE, this) { _, _ ->
+            (requireActivity().application as FocryptApp)
+                .configRepository
+                .deleteSchedule(scheduleId)
+            dismiss()
+        }
+
         if (isEditing) {
             btnDelete.visibility = View.VISIBLE
             btnDelete.setOnClickListener {
-                (requireActivity().application as FocryptApp)
-                    .configRepository
-                    .deleteSchedule(scheduleId)
-                dismiss()
+                if (requirePasscodeOnWeaken) {
+                    if (childFragmentManager.findFragmentByTag(PasscodeVerifyDialog.TAG) == null) {
+                        PasscodeVerifyDialog.newInstance(
+                            requestKey = REQ_CONFIRM_DELETE,
+                            subtitle = getString(R.string.tamper_verify_weaken_schedule),
+                            confirmLabel = getString(R.string.btn_delete),
+                            isDestructive = true,
+                        ).show(childFragmentManager, PasscodeVerifyDialog.TAG)
+                    }
+                } else {
+                    (requireActivity().application as FocryptApp)
+                        .configRepository
+                        .deleteSchedule(scheduleId)
+                    dismiss()
+                }
             }
         }
 
         btnCancel.setOnClickListener { dismiss() }
 
         btnSave.setOnClickListener {
-            if (selectedDays.isEmpty()) {
-                daysErrorText.visibility = View.VISIBLE
+            val schedule = buildValidatedScheduleFromInputs() ?: return@setOnClickListener
+            val existing = existingScheduleFromArgs()
+            if (requirePasscodeOnWeaken &&
+                existing != null &&
+                !ScheduleTighteningChecker.isStrictTighteningEdit(existing, schedule)
+            ) {
+                if (childFragmentManager.findFragmentByTag(PasscodeVerifyDialog.TAG) == null) {
+                    PasscodeVerifyDialog.newInstance(
+                        requestKey = REQ_CONFIRM_WEAKEN_SAVE,
+                        subtitle = getString(R.string.tamper_verify_weaken_schedule),
+                        confirmLabel = getString(R.string.btn_save),
+                        isDestructive = false,
+                    ).show(childFragmentManager, PasscodeVerifyDialog.TAG)
+                }
                 return@setOnClickListener
             }
-
-            var breakDuration = 0
-            var breakInterval = 0
-            if (checkAllowBreaks.isChecked) {
-                val parsedDur = editBreakDuration.text.toString().trim().toIntOrNull()
-                val parsedInt = editBreakInterval.text.toString().trim().toIntOrNull()
-                if (parsedDur == null ||
-                    parsedInt == null ||
-                    parsedDur !in 1..BlockSchedule.MAX_BREAK_DURATION_MINUTES ||
-                    parsedInt !in BlockSchedule.MIN_BREAK_INTERVAL_MINUTES..BlockSchedule.MAX_BREAK_INTERVAL_MINUTES
-                ) {
-                    breakErrorText.setText(R.string.editor_break_error)
-                    breakErrorText.visibility = View.VISIBLE
-                    return@setOnClickListener
-                }
-                if (!BlockSchedule.isValidBreakRule(parsedDur, parsedInt)) {
-                    breakErrorText.text = getString(
-                        R.string.editor_break_ratio_error_format,
-                        BlockSchedule.maxBreakDurationForInterval(parsedInt),
-                        parsedInt,
-                    )
-                    breakErrorText.visibility = View.VISIBLE
-                    return@setOnClickListener
-                }
-                breakErrorText.visibility = View.GONE
-                breakDuration = parsedDur
-                breakInterval = parsedInt
-            }
-
-            val name = nameInput.text.toString().trim().ifEmpty {
-                getString(R.string.editor_default_name)
-            }
-            val schedule = BlockSchedule(
-                id = scheduleId,
-                name = name,
-                enabled = scheduleEnabled,
-                daysOfWeek = selectedDays.toSet(),
-                startMinuteOfDay = startMinuteOfDay,
-                endMinuteOfDay = endMinuteOfDay,
-                blockedPackages = selectedPackages.toSet(),
-                breakDurationMinutes = breakDuration,
-                breakIntervalMinutes = breakInterval,
-            )
             (requireActivity().application as FocryptApp)
                 .configRepository
                 .upsertSchedule(schedule)
@@ -277,6 +274,76 @@ class ScheduleEditorDialog : DialogFragment() {
         return AlertDialog.Builder(requireContext())
             .setView(view)
             .create()
+    }
+
+    private fun buildValidatedScheduleFromInputs(): BlockSchedule? {
+        if (selectedDays.isEmpty()) {
+            daysErrorText.visibility = View.VISIBLE
+            return null
+        }
+
+        var breakDuration = 0
+        var breakInterval = 0
+        if (checkAllowBreaks.isChecked) {
+            val parsedDur = editBreakDuration.text.toString().trim().toIntOrNull()
+            val parsedInt = editBreakInterval.text.toString().trim().toIntOrNull()
+            if (parsedDur == null ||
+                parsedInt == null ||
+                parsedDur !in 1..BlockSchedule.MAX_BREAK_DURATION_MINUTES ||
+                parsedInt !in BlockSchedule.MIN_BREAK_INTERVAL_MINUTES..BlockSchedule.MAX_BREAK_INTERVAL_MINUTES
+            ) {
+                breakErrorText.setText(R.string.editor_break_error)
+                breakErrorText.visibility = View.VISIBLE
+                return null
+            }
+            if (!BlockSchedule.isValidBreakRule(parsedDur, parsedInt)) {
+                breakErrorText.text = getString(
+                    R.string.editor_break_ratio_error_format,
+                    BlockSchedule.maxBreakDurationForInterval(parsedInt),
+                    parsedInt,
+                )
+                breakErrorText.visibility = View.VISIBLE
+                return null
+            }
+            breakErrorText.visibility = View.GONE
+            breakDuration = parsedDur
+            breakInterval = parsedInt
+        }
+
+        val name = nameInput.text.toString().trim().ifEmpty {
+            getString(R.string.editor_default_name)
+        }
+        return BlockSchedule(
+            id = scheduleId,
+            name = name,
+            enabled = scheduleEnabled,
+            daysOfWeek = selectedDays.toSet(),
+            startMinuteOfDay = startMinuteOfDay,
+            endMinuteOfDay = endMinuteOfDay,
+            blockedPackages = selectedPackages.toSet(),
+            breakDurationMinutes = breakDuration,
+            breakIntervalMinutes = breakInterval,
+        )
+    }
+
+    private fun existingScheduleFromArgs(): BlockSchedule? {
+        val args = arguments ?: return null
+        val id = args.getString(ARG_ID)?.takeIf { it.isNotBlank() } ?: return null
+        val days = args.getStringArrayList(ARG_DAYS)
+            .orEmpty()
+            .mapNotNull { runCatching { DayOfWeek.valueOf(it) }.getOrNull() }
+            .toSet()
+        return BlockSchedule(
+            id = id,
+            name = args.getString(ARG_NAME).orEmpty(),
+            enabled = args.getBoolean(ARG_ENABLED, true),
+            daysOfWeek = days,
+            startMinuteOfDay = args.getInt(ARG_START_MINUTE, DEFAULT_START_MINUTE),
+            endMinuteOfDay = args.getInt(ARG_END_MINUTE, DEFAULT_END_MINUTE),
+            blockedPackages = args.getStringArrayList(ARG_BLOCKED_PACKAGES).orEmpty().toSet(),
+            breakDurationMinutes = args.getInt(ARG_BREAK_DURATION, 0),
+            breakIntervalMinutes = args.getInt(ARG_BREAK_INTERVAL, 0),
+        )
     }
 
     private fun updateAppsSummary() {
@@ -400,6 +467,10 @@ class ScheduleEditorDialog : DialogFragment() {
         private const val ARG_BREAK_INTERVAL = "arg_break_interval"
         private const val ARG_DAYS = "arg_days"
         private const val ARG_BLOCKED_PACKAGES = "arg_blocked_packages"
+        private const val ARG_REQUIRE_PASSCODE_ON_WEAKEN = "arg_require_passcode_on_weaken"
+
+        private const val REQ_CONFIRM_WEAKEN_SAVE = "req_confirm_weaken_save"
+        private const val REQ_CONFIRM_DELETE = "req_confirm_delete"
 
         private const val STATE_ID = "state_id"
         private const val STATE_EDITING = "state_editing"
@@ -412,7 +483,10 @@ class ScheduleEditorDialog : DialogFragment() {
         private const val STATE_DAYS = "state_days"
         private const val STATE_PACKAGES = "state_packages"
 
-        fun newInstance(existing: BlockSchedule?): ScheduleEditorDialog {
+        fun newInstance(
+            existing: BlockSchedule?,
+            requirePasscodeOnWeaken: Boolean = false,
+        ): ScheduleEditorDialog {
             val dialog = ScheduleEditorDialog()
             if (existing != null) {
                 dialog.arguments = Bundle().apply {
@@ -425,6 +499,7 @@ class ScheduleEditorDialog : DialogFragment() {
                     putInt(ARG_BREAK_INTERVAL, existing.breakIntervalMinutes)
                     putStringArrayList(ARG_DAYS, ArrayList(existing.daysOfWeek.map { it.name }))
                     putStringArrayList(ARG_BLOCKED_PACKAGES, ArrayList(existing.blockedPackages))
+                    putBoolean(ARG_REQUIRE_PASSCODE_ON_WEAKEN, requirePasscodeOnWeaken)
                 }
             }
             return dialog

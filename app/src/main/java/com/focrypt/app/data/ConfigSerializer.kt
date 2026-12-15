@@ -2,6 +2,7 @@ package com.focrypt.app.data
 
 import com.focrypt.app.domain.BlockSchedule
 import com.focrypt.app.domain.BlockerConfig
+import com.focrypt.app.domain.QuickLockSession
 import com.focrypt.app.domain.ScheduleBreakState
 import com.focrypt.app.domain.TamperConfig
 import org.json.JSONArray
@@ -23,6 +24,9 @@ object ConfigSerializer {
     private const val KEY_SCHEDULES = "schedules"
     private const val KEY_TAMPER = "tamper"
     private const val KEY_BREAK_STATES = "breakStates"
+    private const val KEY_QUICK_LOCK = "quickLock"
+    private const val KEY_QUICK_LOCK_ENDS_AT = "endsAtEpochMs"
+    private const val KEY_WATCHDOG_ALERTS_ENABLED = "watchdogAlertsEnabled"
 
     private const val KEY_ID = "id"
     private const val KEY_NAME = "name"
@@ -38,7 +42,10 @@ object ConfigSerializer {
     private const val KEY_BLOCK_DEV_OPTIONS = "blockDeveloperOptions"
     private const val KEY_BLOCK_DATE_TIME = "blockDateAndTime"
     private const val KEY_BLOCK_LANGUAGE = "blockLanguageSettings"
-    private const val KEY_TEMP_UNLOCK_UNTIL = "temporaryUnlockUntilEpochMs"
+    private const val KEY_BLOCK_APP_STORES = "blockAppStores"
+    private const val KEY_ALLOW_TIGHTEN_ONLY = "allowTightenWithoutPasscode"
+    private const val KEY_FAILED_PASSCODE_ATTEMPTS = "failedPasscodeAttempts"
+    private const val KEY_PASSCODE_LOCKOUT_UNTIL = "passcodeLockoutUntilEpochMs"
 
     private const val KEY_ACTIVE_BREAK_UNTIL = "activeBreakUntilEpochMs"
     private const val KEY_LAST_BREAK_ENDED = "lastBreakEndedAtEpochMs"
@@ -56,7 +63,10 @@ object ConfigSerializer {
         tamperObj.put(KEY_BLOCK_DEV_OPTIONS, tamper.blockDeveloperOptions)
         tamperObj.put(KEY_BLOCK_DATE_TIME, tamper.blockDateAndTime)
         tamperObj.put(KEY_BLOCK_LANGUAGE, tamper.blockLanguageSettings)
-        tamperObj.put(KEY_TEMP_UNLOCK_UNTIL, tamper.temporaryUnlockUntilEpochMs)
+        tamperObj.put(KEY_BLOCK_APP_STORES, tamper.blockAppStores)
+        tamperObj.put(KEY_ALLOW_TIGHTEN_ONLY, tamper.allowTightenWithoutPasscode)
+        tamperObj.put(KEY_FAILED_PASSCODE_ATTEMPTS, tamper.failedPasscodeAttempts)
+        tamperObj.put(KEY_PASSCODE_LOCKOUT_UNTIL, tamper.passcodeLockoutUntilEpochMs)
         root.put(KEY_TAMPER, tamperObj)
 
         val breakStatesObj = JSONObject()
@@ -68,6 +78,20 @@ object ConfigSerializer {
             breakStatesObj.put(scheduleId, stateObj)
         }
         root.put(KEY_BREAK_STATES, breakStatesObj)
+
+        val quickLock = config.quickLock
+        if (quickLock != null && quickLock.blockedPackages.isNotEmpty() && quickLock.endsAtEpochMs > 0L) {
+            val quickLockObj = JSONObject()
+            val pkgsArray = JSONArray()
+            for (pkg in quickLock.blockedPackages) {
+                if (pkg.isNotBlank()) pkgsArray.put(pkg)
+            }
+            quickLockObj.put(KEY_BLOCKED_PACKAGES, pkgsArray)
+            quickLockObj.put(KEY_QUICK_LOCK_ENDS_AT, quickLock.endsAtEpochMs)
+            root.put(KEY_QUICK_LOCK, quickLockObj)
+        }
+
+        root.put(KEY_WATCHDOG_ALERTS_ENABLED, config.watchdogAlertsEnabled)
 
         return root.toString()
     }
@@ -122,11 +146,15 @@ object ConfigSerializer {
 
             val tamperConfig = parseTamperConfig(root.optJSONObject(KEY_TAMPER))
             val breakStates = parseBreakStates(root.optJSONObject(KEY_BREAK_STATES))
+            val quickLock = parseQuickLock(root.optJSONObject(KEY_QUICK_LOCK))
+            val watchdogAlerts = root.optBoolean(KEY_WATCHDOG_ALERTS_ENABLED, false)
 
             BlockerConfig(
                 schedules = schedules.toList(),
                 tamperConfig = tamperConfig,
                 breakStates = breakStates,
+                quickLock = quickLock,
+                watchdogAlertsEnabled = watchdogAlerts,
             )
         } catch (_: Exception) {
             BlockerConfig()
@@ -187,7 +215,10 @@ object ConfigSerializer {
             blockDeveloperOptions = obj.optBoolean(KEY_BLOCK_DEV_OPTIONS, true),
             blockDateAndTime = obj.optBoolean(KEY_BLOCK_DATE_TIME, true),
             blockLanguageSettings = obj.optBoolean(KEY_BLOCK_LANGUAGE, true),
-            temporaryUnlockUntilEpochMs = obj.optLong(KEY_TEMP_UNLOCK_UNTIL, 0L).coerceAtLeast(0L),
+            blockAppStores = obj.optBoolean(KEY_BLOCK_APP_STORES, false),
+            allowTightenWithoutPasscode = obj.optBoolean(KEY_ALLOW_TIGHTEN_ONLY, false),
+            failedPasscodeAttempts = obj.optInt(KEY_FAILED_PASSCODE_ATTEMPTS, 0).coerceAtLeast(0),
+            passcodeLockoutUntilEpochMs = obj.optLong(KEY_PASSCODE_LOCKOUT_UNTIL, 0L).coerceAtLeast(0L),
         )
     }
 
@@ -205,6 +236,14 @@ object ConfigSerializer {
             )
         }
         return result.toMap()
+    }
+
+    private fun parseQuickLock(obj: JSONObject?): QuickLockSession? {
+        if (obj == null) return null
+        val packages = parseStringSet(obj.optJSONArray(KEY_BLOCKED_PACKAGES))
+        val endsAt = obj.optLong(KEY_QUICK_LOCK_ENDS_AT, 0L).coerceAtLeast(0L)
+        if (packages.isEmpty() || endsAt <= 0L) return null
+        return QuickLockSession(blockedPackages = packages, endsAtEpochMs = endsAt)
     }
 
     private fun parseSchedule(obj: JSONObject, legacyPackages: Set<String>): BlockSchedule? {

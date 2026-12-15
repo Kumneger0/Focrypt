@@ -15,7 +15,7 @@ class PasswordTamperPolicy(
         activeSchedules: List<BlockSchedule>,
         nowEpochMs: Long,
     ): Boolean {
-        return !config.tamperConfig.isLocked(nowEpochMs)
+        return !config.tamperConfig.isLocked()
     }
 
     override fun evaluateTamperBlock(
@@ -25,7 +25,7 @@ class PasswordTamperPolicy(
         nowEpochMs: Long,
     ): BlockDecision.Blocked? {
         val tamper = config.tamperConfig
-        if (!tamper.isLocked(nowEpochMs)) {
+        if (!tamper.isLocked()) {
             return null
         }
 
@@ -49,7 +49,9 @@ class PasswordTamperPolicy(
         }
 
         val reason = when (pkg) {
-            in INSTALLER_PACKAGES -> evaluateInstaller(clsLower, combinedText)
+            in DUAL_MESSENGER_PACKAGES -> TamperBlockReason.SYSTEM_BYPASS_SETTINGS
+            in APP_STORE_PACKAGES -> if (tamper.blockAppStores) TamperBlockReason.APP_STORES else null
+            in INSTALLER_PACKAGES -> evaluateInstaller(clsLower, combinedText, tamper)
             SETTINGS_PACKAGE -> evaluateSettings(clsLower, titleLower, textsLower, combinedText, tamper)
             else -> null
         } ?: return null
@@ -62,15 +64,26 @@ class PasswordTamperPolicy(
         )
     }
 
-    private fun evaluateInstaller(clsLower: String, combinedText: String): TamperBlockReason? {
+    private fun evaluateInstaller(
+        clsLower: String,
+        combinedText: String,
+        tamper: TamperConfig,
+    ): TamperBlockReason? {
         val mentionsSelf = selfAppLower in combinedText || selfPkgLower in combinedText
-        if (!mentionsSelf) return null
-
         val isUninstall = "uninstall" in clsLower ||
             "uninstall" in combinedText ||
             "remove" in combinedText ||
             "delete" in combinedText
-        return if (isUninstall) TamperBlockReason.UNINSTALL_SELF else null
+        if (mentionsSelf && isUninstall) {
+            return TamperBlockReason.UNINSTALL_SELF
+        }
+        if (tamper.blockAppStores && !isUninstall) {
+            val isInstall = "install" in clsLower || "install" in combinedText
+            if (isInstall) {
+                return TamperBlockReason.APP_STORES
+            }
+        }
+        return null
     }
 
     private fun evaluateSettings(
@@ -170,6 +183,31 @@ class PasswordTamperPolicy(
             }
         }
 
+        if (!isHomepage) {
+            if ("dualmessenger" in clsLower || "dual messenger" in combinedText) {
+                return TamperBlockReason.SYSTEM_BYPASS_SETTINGS
+            }
+            if ("securefolder" in clsLower ||
+                "secure folder" in titleLower ||
+                textsLower.take(5).any { "secure folder" in it }
+            ) {
+                return TamperBlockReason.SYSTEM_BYPASS_SETTINGS
+            }
+            if ("usersettings" in clsLower ||
+                "multiple users" in combinedText ||
+                ("guest" in combinedText && "add user" in combinedText)
+            ) {
+                return TamperBlockReason.SYSTEM_BYPASS_SETTINGS
+            }
+            if ("masterclear" in clsLower ||
+                "factory data reset" in combinedText ||
+                "erase all data" in combinedText ||
+                "reset all settings" in combinedText
+            ) {
+                return TamperBlockReason.SYSTEM_BYPASS_SETTINGS
+            }
+        }
+
         return null
     }
 
@@ -187,6 +225,15 @@ class PasswordTamperPolicy(
             "com.google.android.packageinstaller",
             "com.android.packageinstaller",
             "com.samsung.android.packageinstaller",
+        )
+
+        val APP_STORE_PACKAGES = setOf(
+            "com.android.vending",
+            "com.sec.android.app.samsungapps",
+        )
+
+        val DUAL_MESSENGER_PACKAGES = setOf(
+            "com.samsung.android.da.daagent",
         )
     }
 }

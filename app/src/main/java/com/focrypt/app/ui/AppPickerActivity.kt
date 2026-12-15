@@ -16,11 +16,9 @@ import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import com.focrypt.app.FocryptApp
 import com.focrypt.app.R
 import com.focrypt.app.data.InstalledApp
 import com.focrypt.app.data.InstalledAppsRepository
-import java.time.ZonedDateTime
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -41,13 +39,6 @@ class AppPickerActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
-        val app = application as FocryptApp
-        if (!app.decisionEngine.canModifyConfiguration(app.configRepository.getConfig(), ZonedDateTime.now())) {
-            setResult(Activity.RESULT_CANCELED)
-            finish()
-            return
-        }
 
         setContentView(R.layout.activity_app_picker)
         InsetsHelper.applySystemBarPadding(findViewById(R.id.appPickerRoot))

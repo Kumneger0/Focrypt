@@ -15,6 +15,7 @@
         android:textStyle="bold" />
 
     <TextView
+        android:id="@+id/verifySubtitle"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="6dp"
@@ -54,29 +55,20 @@
         android:orientation="horizontal">
 
         <Button
-            android:id="@+id/btnVerifyUnlockTemp"
-            style="@style/Widget.Focrypt.Button.Primary"
+            android:id="@+id/btnVerifyCancel"
+            style="@style/Widget.Focrypt.Button.Secondary"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="@string/btn_unlock_5min"
-            android:textSize="13sp" />
+            android:text="@string/btn_cancel" />
 
         <Button
-            android:id="@+id/btnVerifyDisable"
-            style="@style/Widget.Focrypt.Button.Danger"
+            android:id="@+id/btnVerifyConfirm"
+            style="@style/Widget.Focrypt.Button.Primary"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
             android:layout_weight="1"
-            android:text="@string/btn_disable_protection" />
+            android:text="@string/btn_continue" />
     </LinearLayout>
-
-    <Button
-        android:id="@+id/btnVerifyCancel"
-        style="@style/Widget.Focrypt.Button.Secondary"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:text="@string/btn_cancel" />
 </LinearLayout>

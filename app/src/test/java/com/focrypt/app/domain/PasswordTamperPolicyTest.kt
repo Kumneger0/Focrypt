@@ -19,7 +19,7 @@ class PasswordTamperPolicyTest {
         blockDev: Boolean = true,
         blockDateTime: Boolean = true,
         blockLanguage: Boolean = true,
-        unlockUntilMs: Long = 0L,
+        blockAppStores: Boolean = false,
     ): BlockerConfig {
         val hashed = PasscodeHasher.hash("1234")
         return BlockerConfig(
@@ -31,7 +31,7 @@ class PasswordTamperPolicyTest {
                 blockDeveloperOptions = blockDev,
                 blockDateAndTime = blockDateTime,
                 blockLanguageSettings = blockLanguage,
-                temporaryUnlockUntilEpochMs = unlockUntilMs,
+                blockAppStores = blockAppStores,
             ),
         )
     }
@@ -230,24 +230,24 @@ class PasswordTamperPolicyTest {
     }
 
     @Test
-    fun respectsTemporaryUnlockWindowAndPerOptionToggles() {
-        val tempUnlocked = lockedConfig(unlockUntilMs = nowMs + 60_000L)
+    fun respectsDisabledStateAndPerOptionToggles() {
         val devContext = ForegroundContext(
             packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
             className = "com.android.settings.Settings\$DevelopmentSettingsDashboardActivity",
         )
 
-        // While unlocked
-        assertNull(policy.evaluateTamperBlock(devContext, tempUnlocked, emptyList(), nowMs))
-        assertTrue(policy.canModifyConfiguration(tempUnlocked, emptyList(), nowMs))
+        // When Tamper Protection is disabled
+        val disabledConfig = BlockerConfig(tamperConfig = TamperConfig(enabled = false))
+        assertNull(policy.evaluateTamperBlock(devContext, disabledConfig, emptyList(), nowMs))
+        assertTrue(policy.canModifyConfiguration(disabledConfig, emptyList(), nowMs))
 
-        // At exact expiry boundary -> locked again
-        val atExpiry = nowMs + 60_000L
+        // When enabled, stays locked across timestamps until explicitly disabled
+        val enabledConfig = lockedConfig()
         assertEquals(
             TamperBlockReason.DEVELOPER_OPTIONS,
-            policy.evaluateTamperBlock(devContext, tempUnlocked, emptyList(), atExpiry)?.tamperReason,
+            policy.evaluateTamperBlock(devContext, enabledConfig, emptyList(), nowMs + 3_600_000L)?.tamperReason,
         )
-        assertFalse(policy.canModifyConfiguration(tempUnlocked, emptyList(), atExpiry))
+        assertFalse(policy.canModifyConfiguration(enabledConfig, emptyList(), nowMs + 3_600_000L))
 
         // Optional toggles disabled
         val optionalOff = lockedConfig(
@@ -277,6 +277,117 @@ class PasswordTamperPolicyTest {
                 emptyList(),
                 nowMs,
             ),
+        )
+    }
+
+    @Test
+    fun blocksOneUiBypassScreensAndOptionalAppStores() {
+        val standard = lockedConfig(blockAppStores = false)
+        val storesLocked = lockedConfig(blockAppStores = true)
+
+        // One UI Dual Messenger, Secure Folder, Multi-User, Factory Reset always blocked when locked
+        assertEquals(
+            TamperBlockReason.SYSTEM_BYPASS_SETTINGS,
+            policy.evaluateTamperBlock(
+                ForegroundContext(packageName = "com.samsung.android.da.daagent"),
+                standard,
+                emptyList(),
+                nowMs,
+            )?.tamperReason,
+        )
+        assertEquals(
+            TamperBlockReason.SYSTEM_BYPASS_SETTINGS,
+            policy.evaluateTamperBlock(
+                ForegroundContext(
+                    packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+                    className = "com.android.settings.SubSettings",
+                    windowTitle = "Secure Folder",
+                    visibleTexts = listOf("Secure Folder"),
+                ),
+                standard,
+                emptyList(),
+                nowMs,
+            )?.tamperReason,
+        )
+        assertEquals(
+            TamperBlockReason.SYSTEM_BYPASS_SETTINGS,
+            policy.evaluateTamperBlock(
+                ForegroundContext(
+                    packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+                    className = "com.android.settings.Settings\$UserSettingsActivity",
+                ),
+                standard,
+                emptyList(),
+                nowMs,
+            )?.tamperReason,
+        )
+        assertEquals(
+            TamperBlockReason.SYSTEM_BYPASS_SETTINGS,
+            policy.evaluateTamperBlock(
+                ForegroundContext(
+                    packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+                    className = "com.android.settings.SubSettings",
+                    visibleTexts = listOf("Factory data reset", "Erase all data"),
+                ),
+                standard,
+                emptyList(),
+                nowMs,
+            )?.tamperReason,
+        )
+
+        // Play Store, Galaxy Store, and PackageInstaller installs allowed by default
+        assertNull(
+            policy.evaluateTamperBlock(
+                ForegroundContext(packageName = "com.android.vending"),
+                standard,
+                emptyList(),
+                nowMs,
+            ),
+        )
+        assertNull(
+            policy.evaluateTamperBlock(
+                ForegroundContext(
+                    packageName = "com.google.android.packageinstaller",
+                    className = "com.android.packageinstaller.InstallStart",
+                    visibleTexts = listOf("Do you want to install this app?", "Install"),
+                ),
+                standard,
+                emptyList(),
+                nowMs,
+            ),
+        )
+
+        // Blocked when blockAppStores = true
+        assertEquals(
+            TamperBlockReason.APP_STORES,
+            policy.evaluateTamperBlock(
+                ForegroundContext(packageName = "com.android.vending"),
+                storesLocked,
+                emptyList(),
+                nowMs,
+            )?.tamperReason,
+        )
+        assertEquals(
+            TamperBlockReason.APP_STORES,
+            policy.evaluateTamperBlock(
+                ForegroundContext(packageName = "com.sec.android.app.samsungapps"),
+                storesLocked,
+                emptyList(),
+                nowMs,
+            )?.tamperReason,
+        )
+        assertEquals(
+            TamperBlockReason.APP_STORES,
+            policy.evaluateTamperBlock(
+                ForegroundContext(
+                    packageName = "com.google.android.packageinstaller",
+                    className = "com.android.packageinstaller.InstallStart",
+                    visibleTexts = listOf("Do you want to install this app?", "Install"),
+                ),
+                storesLocked,
+                emptyList(),
+                nowMs,
+            )?.tamperReason,
         )
     }
 }

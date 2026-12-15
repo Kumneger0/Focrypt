@@ -52,14 +52,13 @@ object DevicePolicyController {
     fun syncDeviceOwnerRestrictions(
         context: Context,
         tamperConfig: TamperConfig,
-        nowEpochMs: Long = System.currentTimeMillis(),
     ) {
         val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
             ?: return
         if (!dpm.isDeviceOwnerApp(context.packageName)) return
 
         val admin = adminComponent(context)
-        val locked = tamperConfig.isLocked(nowEpochMs)
+        val locked = tamperConfig.isLocked()
         try {
             dpm.setUninstallBlocked(admin, context.packageName, locked)
             setRestriction(dpm, admin, UserManager.DISALLOW_SAFE_BOOT, locked)

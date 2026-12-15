@@ -8,6 +8,8 @@ enum class TamperBlockReason {
     UNINSTALL_SELF,
     DATE_AND_TIME,
     LANGUAGE_SETTINGS,
+    SYSTEM_BYPASS_SETTINGS,
+    APP_STORES,
 }
 
 data class ForegroundContext(

@@ -5,6 +5,8 @@ import android.content.SharedPreferences
 import com.focrypt.app.domain.BlockSchedule
 import com.focrypt.app.domain.BlockerConfig
 import com.focrypt.app.domain.PasscodeHasher
+import com.focrypt.app.domain.PasscodeThrottle
+import com.focrypt.app.domain.QuickLockSession
 import com.focrypt.app.domain.ScheduleBreakState
 import com.focrypt.app.domain.TamperConfig
 import java.util.concurrent.CopyOnWriteArraySet
@@ -150,6 +152,8 @@ class ConfigRepository(context: Context) {
         blockDev: Boolean,
         blockDateTime: Boolean,
         blockLanguage: Boolean,
+        blockAppStores: Boolean = false,
+        allowTightenWithoutPasscode: Boolean = false,
     ): BlockerConfig {
         val hashed = PasscodeHasher.hash(passcode)
         return updateTamperConfig {
@@ -160,32 +164,63 @@ class ConfigRepository(context: Context) {
                 blockDeveloperOptions = blockDev,
                 blockDateAndTime = blockDateTime,
                 blockLanguageSettings = blockLanguage,
-                temporaryUnlockUntilEpochMs = 0L,
+                blockAppStores = blockAppStores,
+                allowTightenWithoutPasscode = allowTightenWithoutPasscode,
             )
-        }
-    }
-
-    fun temporaryUnlock(
-        durationMs: Long,
-        nowEpochMs: Long = System.currentTimeMillis(),
-    ): BlockerConfig {
-        return updateTamperConfig { current ->
-            if (!current.isConfigured()) {
-                current
-            } else {
-                current.copy(temporaryUnlockUntilEpochMs = nowEpochMs + durationMs.coerceAtLeast(0L))
-            }
-        }
-    }
-
-    fun lockNow(): BlockerConfig {
-        return updateTamperConfig { current ->
-            current.copy(temporaryUnlockUntilEpochMs = 0L)
         }
     }
 
     fun disableTamperProtection(): BlockerConfig {
         return updateTamperConfig { TamperConfig() }
+    }
+
+    fun recordFailedPasscodeAttempt(nowEpochMs: Long = System.currentTimeMillis()): BlockerConfig {
+        return updateTamperConfig { current ->
+            PasscodeThrottle.recordFailure(current, nowEpochMs)
+        }
+    }
+
+    fun resetFailedPasscodeAttempts(): BlockerConfig {
+        return updateTamperConfig { current ->
+            if (current.failedPasscodeAttempts == 0 && current.passcodeLockoutUntilEpochMs == 0L) {
+                current
+            } else {
+                PasscodeThrottle.recordSuccess(current)
+            }
+        }
+    }
+
+    fun startQuickLock(
+        blockedPackages: Set<String>,
+        durationMinutes: Int,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ): BlockerConfig {
+        if (blockedPackages.isEmpty() ||
+            durationMinutes !in QuickLockSession.MIN_DURATION_MINUTES..QuickLockSession.MAX_DURATION_MINUTES
+        ) {
+            return getConfig()
+        }
+        val endsAtMs = nowEpochMs + durationMinutes * 60_000L
+        return updateConfig { current ->
+            current.copy(
+                quickLock = QuickLockSession(
+                    blockedPackages = blockedPackages.toSet(),
+                    endsAtEpochMs = endsAtMs,
+                ),
+            )
+        }
+    }
+
+    fun stopQuickLock(): BlockerConfig {
+        return updateConfig { current ->
+            current.copy(quickLock = null)
+        }
+    }
+
+    fun setWatchdogAlertsEnabled(enabled: Boolean): BlockerConfig {
+        return updateConfig { current ->
+            current.copy(watchdogAlertsEnabled = enabled)
+        }
     }
 
     fun addListener(listener: (BlockerConfig) -> Unit) {

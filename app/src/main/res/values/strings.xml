@@ -31,6 +31,22 @@
     <string name="cd_settings">Settings</string>
     <string name="home_usb_warning_strip">USB Debugging is ON — tap to open Settings &amp; turn it off.</string>
 
+    <string name="quick_lock_title">Quick Focus Lock</string>
+    <string name="quick_lock_idle">Block distracting apps immediately for a one-off session (cannot be bypassed by schedule breaks).</string>
+    <string name="quick_lock_active_format">Locking %1$d app(s) for %2$s.</string>
+    <string name="btn_start_quick_lock">Start Quick Lock</string>
+    <string name="btn_stop_quick_lock">Stop Lock</string>
+    <string name="quick_lock_dialog_title">Quick Focus Lock</string>
+    <string name="quick_lock_dialog_subtitle">Block selected apps immediately for a fixed duration. Stopping early requires your Tamper Protection passcode.</string>
+    <string name="quick_lock_duration_label">Duration (minutes)</string>
+    <string name="quick_lock_minutes_hint">Minutes (1–1440)</string>
+    <string name="quick_lock_apps_label">Apps to lock</string>
+    <string name="quick_lock_error_duration">Enter a duration between 1 and 1440 minutes.</string>
+    <string name="quick_lock_error_apps">Select at least one app to lock.</string>
+    <string name="btn_start_quick_lock_action">Start Lock</string>
+    <string name="quick_lock_blocked_summary_format">Quick Focus Lock (%1$s left)</string>
+    <string name="tamper_verify_stop_quick_lock">Enter the passcode to stop Quick Focus Lock early.</string>
+
     <string name="section_schedules">Schedules</string>
     <string name="schedules_empty_title">No schedules yet</string>
     <string name="schedules_empty">Tap + New to create a schedule and pick which apps it blocks.</string>
@@ -45,6 +61,12 @@
     <string name="settings_battery_optimized">Optimized (may sleep)</string>
     <string name="settings_status_enabled">Enabled</string>
     <string name="settings_status_disabled">Disabled</string>
+    <string name="settings_watchdog_label">Service Stopped Alert</string>
+    <string name="settings_watchdog_hint">Notify if Android stops Focrypt\'s Accessibility Service while protection is armed.</string>
+    <string name="watchdog_channel_name">Protection Watchdog</string>
+    <string name="watchdog_channel_desc">Alerts when Focrypt\'s Accessibility Service stops unexpectedly.</string>
+    <string name="watchdog_notif_title">Focrypt protection stopped</string>
+    <string name="watchdog_notif_body">Focrypt\'s Accessibility Service is not running. Tap to open Focrypt and re-enable blocking.</string>
     <string name="settings_backup_title">Backup &amp; Restore</string>
     <string name="settings_backup_subtitle">Export your schedules, blocked apps, and break rules to a local JSON file. Tamper Protection passcodes are never exported.</string>
     <string name="btn_export_backup">Export Backup</string>
@@ -96,22 +118,20 @@
     <string name="tamper_block_uninstall">Uninstalling Focrypt is blocked while Tamper Protection is active.</string>
     <string name="tamper_block_date_time">Date &amp; time settings are locked while Tamper Protection is active.</string>
     <string name="tamper_block_language">Language settings are locked while Tamper Protection is active.</string>
+    <string name="tamper_block_system_bypass">Dual Messenger, Secure Folder, Multi-User, and Reset settings are locked by Tamper Protection.</string>
+    <string name="tamper_block_app_stores">App stores and APK installs are locked while Tamper Protection is active.</string>
     <string name="tamper_block_generic">This system screen is locked by Tamper Protection.</string>
     <string name="btn_go_home">Go to Home Screen</string>
     <string name="btn_open_focrypt">Open Focrypt</string>
 
     <string name="tamper_card_title">Tamper Protection</string>
     <string name="tamper_status_off">Off — Anyone can change schedules, apps, or uninstall Focrypt.</string>
-    <string name="tamper_status_locked">Active — Schedules, apps, protected Settings, and uninstall are locked.</string>
-    <string name="tamper_status_locked_owner">Active (Device Owner) — OS-level uninstall, Safe Boot, and protected policies are locked.</string>
-    <string name="tamper_status_unlocked_format">Temporarily unlocked (%1$d min remaining). Settings &amp; apps can be edited.</string>
+    <string name="tamper_status_locked">Active — Protected Settings &amp; uninstall are locked. Editing schedules or restoring backups requires your passcode.</string>
+    <string name="tamper_status_locked_owner">Active (Device Owner) — OS-level uninstall, Safe Boot, and protected policies are locked. Changes require your passcode.</string>
     <string name="tamper_usb_warning_unlocked">Warning: USB Debugging is ON. Turn it off in Developer options before locking so ADB cannot bypass Focrypt.</string>
-    <string name="tamper_usb_warning_locked">Warning: USB Debugging is currently ON. Unlock temporarily and turn off USB Debugging in Developer options for stronger protection.</string>
+    <string name="tamper_usb_warning_locked">Warning: USB Debugging is currently ON. Disable Tamper Protection temporarily to turn off USB Debugging in Developer options for stronger protection.</string>
     <string name="tamper_battery_hint">Tip: Set Focrypt battery usage to Unrestricted so the OS does not unbind Accessibility in the background.</string>
     <string name="btn_enable_tamper">Enable Tamper Protection</string>
-    <string name="btn_unlock_tamper">Unlock with Passcode</string>
-    <string name="btn_lock_now">Lock Now</string>
-    <string name="btn_disable_tamper">Disable</string>
     <string name="btn_clear_device_owner">Clear Device Owner</string>
     <string name="btn_open_dev_options">Open Developer Options</string>
     <string name="btn_battery_settings">Battery Settings</string>
@@ -126,14 +146,25 @@
     <string name="tamper_opt_dev_options">Block Developer options &amp; USB debugging</string>
     <string name="tamper_opt_date_time">Block Date &amp; time settings</string>
     <string name="tamper_opt_language">Block Language settings</string>
+    <string name="tamper_opt_app_stores">Block Play Store, Galaxy Store &amp; APK installs</string>
+    <string name="tamper_opt_tighten_only">Allow tightening schedules without passcode</string>
     <string name="tamper_err_short">Passcode must be at least 4 characters.</string>
     <string name="tamper_err_mismatch">Passcodes do not match.</string>
     <string name="btn_enable_and_lock">Enable &amp; Lock</string>
 
     <string name="tamper_verify_title">Enter Passcode</string>
-    <string name="tamper_verify_subtitle">Enter the Tamper Protection passcode to unlock settings for 5 minutes or disable protection.</string>
+    <string name="tamper_verify_subtitle">Enter the Tamper Protection passcode to authorize this action.</string>
+    <string name="tamper_verify_add_schedule">Enter the passcode to create a new schedule.</string>
+    <string name="tamper_verify_edit_schedule">Enter the passcode to edit this schedule.</string>
+    <string name="tamper_verify_toggle_schedule">Enter the passcode to change this schedule\'s state.</string>
+    <string name="tamper_verify_restore_backup">Enter the passcode to restore schedules from a backup.</string>
+    <string name="tamper_verify_disable">Enter the passcode to disable Tamper Protection.</string>
+    <string name="tamper_verify_clear_owner">Enter the passcode to clear Device Owner protection.</string>
+    <string name="tamper_verify_weaken_schedule">This change loosens or deletes a locked schedule. Enter the passcode to confirm.</string>
     <string name="tamper_verify_hint">Passcode</string>
     <string name="tamper_verify_wrong">Incorrect passcode.</string>
-    <string name="btn_unlock_5min">Unlock 5 min</string>
+    <string name="tamper_verify_wrong_remaining_format">Incorrect passcode (%1$d left before cooldown).</string>
+    <string name="tamper_verify_lockout_format">Too many wrong attempts. Try again in %1$s.</string>
+    <string name="btn_continue">Continue</string>
     <string name="btn_disable_protection">Disable Protection</string>
 </resources>

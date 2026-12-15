@@ -218,6 +218,74 @@ class ScheduleEvaluatorTest {
         assertTrue(evaluator.isScheduleActive(schedule, secondOneThirty))
     }
 
+    @Test
+    fun nextBoundaryInstantFindsEarliestUpcomingStartAcrossSchedulesAndDays() {
+        val disabled = BlockSchedule(
+            id = "disabled",
+            name = "Disabled",
+            enabled = false,
+            daysOfWeek = setOf(DayOfWeek.TUESDAY),
+            startMinuteOfDay = 9 * 60,
+            endMinuteOfDay = 12 * 60,
+            blockedPackages = setOf("com.example.a"),
+        )
+        val noApps = BlockSchedule(
+            id = "no-apps",
+            name = "Empty",
+            enabled = true,
+            daysOfWeek = setOf(DayOfWeek.TUESDAY),
+            startMinuteOfDay = 9 * 60,
+            endMinuteOfDay = 12 * 60,
+            blockedPackages = emptySet(),
+        )
+        val evening = BlockSchedule(
+            id = "evening",
+            name = "Evening",
+            enabled = true,
+            daysOfWeek = setOf(DayOfWeek.TUESDAY, DayOfWeek.THURSDAY),
+            startMinuteOfDay = 20 * 60,
+            endMinuteOfDay = 22 * 60,
+            blockedPackages = setOf("com.example.yt"),
+        )
+        val morning = BlockSchedule(
+            id = "morning",
+            name = "Morning",
+            enabled = true,
+            daysOfWeek = setOf(DayOfWeek.WEDNESDAY),
+            startMinuteOfDay = 9 * 60,
+            endMinuteOfDay = 12 * 60,
+            blockedPackages = setOf("com.example.ig"),
+        )
+
+        val tuesdayMorning = atUtc(2026, 12, 15, 10, 0) // Tuesday 10:00
+        assertEquals(
+            atUtc(2026, 12, 15, 20, 0),
+            evaluator.nextBoundaryInstant(listOf(disabled, noApps, evening, morning), tuesdayMorning),
+        )
+
+        // Exactly at 20:00 -> next boundary is strictly future (Wednesday 09:00)
+        val atEightPm = atUtc(2026, 12, 15, 20, 0)
+        assertEquals(
+            atUtc(2026, 12, 16, 9, 0),
+            evaluator.nextBoundaryInstant(listOf(disabled, noApps, evening, morning), atEightPm),
+        )
+
+        // Next week rollover when today's single weekly day already passed
+        val onlyMonday = BlockSchedule(
+            id = "monday-only",
+            name = "Monday",
+            enabled = true,
+            daysOfWeek = setOf(DayOfWeek.MONDAY),
+            startMinuteOfDay = 8 * 60,
+            endMinuteOfDay = 10 * 60,
+            blockedPackages = setOf("com.example.ig"),
+        )
+        assertEquals(
+            atUtc(2026, 12, 21, 8, 0),
+            evaluator.nextBoundaryInstant(listOf(onlyMonday), atUtc(2026, 12, 14, 9, 0)),
+        )
+    }
+
     private fun atUtc(year: Int, month: Int, day: Int, hour: Int, minute: Int): ZonedDateTime {
         return ZonedDateTime.of(year, month, day, hour, minute, 0, 0, utc)
     }
