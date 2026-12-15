@@ -1,0 +1,423 @@
+package com.focrypt.app.ui
+
+import android.app.Activity
+import android.app.Dialog
+import android.app.TimePickerDialog
+import android.graphics.drawable.GradientDrawable
+import android.os.Bundle
+import android.text.format.DateFormat
+import android.view.Gravity
+import android.view.View
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.DialogFragment
+import com.focrypt.app.FocryptApp
+import com.focrypt.app.R
+import com.focrypt.app.data.InstalledAppsRepository
+import com.focrypt.app.domain.BlockSchedule
+import java.time.DayOfWeek
+import java.time.format.TextStyle
+import java.util.Locale
+import java.util.UUID
+
+class ScheduleEditorDialog : DialogFragment() {
+
+    private var scheduleId: String = ""
+    private var isEditing: Boolean = false
+    private var scheduleEnabled: Boolean = true
+    private var startMinuteOfDay: Int = DEFAULT_START_MINUTE
+    private var endMinuteOfDay: Int = DEFAULT_END_MINUTE
+    private var allowBreaks: Boolean = false
+    private var initialBreakDurationText: String = DEFAULT_BREAK_DURATION_TEXT
+    private var initialBreakIntervalText: String = DEFAULT_BREAK_INTERVAL_TEXT
+    private val selectedDays = LinkedHashSet<DayOfWeek>()
+    private val selectedPackages = LinkedHashSet<String>()
+
+    private lateinit var nameInput: EditText
+    private lateinit var btnStartTime: Button
+    private lateinit var btnEndTime: Button
+    private lateinit var previewText: TextView
+    private lateinit var daysErrorText: TextView
+    private lateinit var scheduleAppsSummary: TextView
+    private lateinit var checkAllowBreaks: CheckBox
+    private lateinit var breakInputsContainer: LinearLayout
+    private lateinit var editBreakDuration: EditText
+    private lateinit var editBreakInterval: EditText
+    private lateinit var breakErrorText: TextView
+    private val dayButtons = LinkedHashMap<DayOfWeek, TextView>()
+
+    private val appPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val picked = result.data
+                ?.getStringArrayListExtra(AppPickerActivity.EXTRA_RESULT_SELECTED_PACKAGES)
+                ?: return@registerForActivityResult
+            selectedPackages.clear()
+            selectedPackages.addAll(picked.filter { it.isNotBlank() })
+            if (::scheduleAppsSummary.isInitialized) {
+                updateAppsSummary()
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (savedInstanceState != null) {
+            scheduleId = savedInstanceState.getString(STATE_ID, "")
+            isEditing = savedInstanceState.getBoolean(STATE_EDITING, false)
+            scheduleEnabled = savedInstanceState.getBoolean(STATE_ENABLED, true)
+            startMinuteOfDay = savedInstanceState.getInt(STATE_START_MINUTE, DEFAULT_START_MINUTE)
+            endMinuteOfDay = savedInstanceState.getInt(STATE_END_MINUTE, DEFAULT_END_MINUTE)
+            allowBreaks = savedInstanceState.getBoolean(STATE_ALLOW_BREAKS, false)
+            initialBreakDurationText = savedInstanceState.getString(
+                STATE_BREAK_DURATION_TEXT,
+                DEFAULT_BREAK_DURATION_TEXT,
+            )
+            initialBreakIntervalText = savedInstanceState.getString(
+                STATE_BREAK_INTERVAL_TEXT,
+                DEFAULT_BREAK_INTERVAL_TEXT,
+            )
+            val days = savedInstanceState.getStringArrayList(STATE_DAYS).orEmpty()
+            for (dayName in days) {
+                runCatching { DayOfWeek.valueOf(dayName) }.getOrNull()?.let { selectedDays.add(it) }
+            }
+            selectedPackages.addAll(savedInstanceState.getStringArrayList(STATE_PACKAGES).orEmpty())
+        } else {
+            val args = arguments
+            val existingId = args?.getString(ARG_ID)
+            if (!existingId.isNullOrBlank()) {
+                isEditing = true
+                scheduleId = existingId
+                scheduleEnabled = args.getBoolean(ARG_ENABLED, true)
+                startMinuteOfDay = args.getInt(ARG_START_MINUTE, DEFAULT_START_MINUTE)
+                endMinuteOfDay = args.getInt(ARG_END_MINUTE, DEFAULT_END_MINUTE)
+                val dur = args.getInt(ARG_BREAK_DURATION, 0)
+                val interval = args.getInt(ARG_BREAK_INTERVAL, 0)
+                allowBreaks = dur > 0 && interval > 0
+                initialBreakDurationText = if (allowBreaks) dur.toString() else DEFAULT_BREAK_DURATION_TEXT
+                initialBreakIntervalText = if (allowBreaks) interval.toString() else DEFAULT_BREAK_INTERVAL_TEXT
+                val days = args.getStringArrayList(ARG_DAYS).orEmpty()
+                for (dayName in days) {
+                    runCatching { DayOfWeek.valueOf(dayName) }.getOrNull()?.let { selectedDays.add(it) }
+                }
+                selectedPackages.addAll(args.getStringArrayList(ARG_BLOCKED_PACKAGES).orEmpty())
+            } else {
+                isEditing = false
+                scheduleId = UUID.randomUUID().toString()
+                scheduleEnabled = true
+                startMinuteOfDay = DEFAULT_START_MINUTE
+                endMinuteOfDay = DEFAULT_END_MINUTE
+                allowBreaks = false
+                initialBreakDurationText = DEFAULT_BREAK_DURATION_TEXT
+                initialBreakIntervalText = DEFAULT_BREAK_INTERVAL_TEXT
+                selectedDays.addAll(BlockSchedule.WEEKDAYS)
+            }
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(STATE_ID, scheduleId)
+        outState.putBoolean(STATE_EDITING, isEditing)
+        outState.putBoolean(STATE_ENABLED, scheduleEnabled)
+        outState.putInt(STATE_START_MINUTE, startMinuteOfDay)
+        outState.putInt(STATE_END_MINUTE, endMinuteOfDay)
+        outState.putBoolean(STATE_ALLOW_BREAKS, allowBreaks)
+        outState.putString(
+            STATE_BREAK_DURATION_TEXT,
+            if (::editBreakDuration.isInitialized) editBreakDuration.text.toString() else initialBreakDurationText,
+        )
+        outState.putString(
+            STATE_BREAK_INTERVAL_TEXT,
+            if (::editBreakInterval.isInitialized) editBreakInterval.text.toString() else initialBreakIntervalText,
+        )
+        outState.putStringArrayList(STATE_DAYS, ArrayList(selectedDays.map { it.name }))
+        outState.putStringArrayList(STATE_PACKAGES, ArrayList(selectedPackages))
+    }
+
+    override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
+        val view = layoutInflater.inflate(R.layout.dialog_schedule_editor, null)
+
+        val titleText: TextView = view.findViewById(R.id.editorTitle)
+        nameInput = view.findViewById(R.id.editScheduleName)
+        btnStartTime = view.findViewById(R.id.btnStartTime)
+        btnEndTime = view.findViewById(R.id.btnEndTime)
+        previewText = view.findViewById(R.id.schedulePreviewText)
+        daysErrorText = view.findViewById(R.id.daysErrorText)
+        scheduleAppsSummary = view.findViewById(R.id.scheduleAppsSummary)
+        val btnSelectScheduleApps: Button = view.findViewById(R.id.btnSelectScheduleApps)
+        checkAllowBreaks = view.findViewById(R.id.checkAllowBreaks)
+        breakInputsContainer = view.findViewById(R.id.breakInputsContainer)
+        editBreakDuration = view.findViewById(R.id.editBreakDuration)
+        editBreakInterval = view.findViewById(R.id.editBreakInterval)
+        breakErrorText = view.findViewById(R.id.breakErrorText)
+        val daysContainer: LinearLayout = view.findViewById(R.id.daysContainer)
+        val btnDelete: Button = view.findViewById(R.id.btnDeleteSchedule)
+        val btnCancel: Button = view.findViewById(R.id.btnCancelSchedule)
+        val btnSave: Button = view.findViewById(R.id.btnSaveSchedule)
+
+        titleText.setText(if (isEditing) R.string.editor_edit_title else R.string.editor_new_title)
+        if (savedInstanceState == null) {
+            nameInput.setText(arguments?.getString(ARG_NAME).orEmpty())
+            editBreakDuration.setText(initialBreakDurationText)
+            editBreakInterval.setText(initialBreakIntervalText)
+        } else {
+            editBreakDuration.setText(initialBreakDurationText)
+            editBreakInterval.setText(initialBreakIntervalText)
+        }
+
+        checkAllowBreaks.isChecked = allowBreaks
+        breakInputsContainer.visibility = if (allowBreaks) View.VISIBLE else View.GONE
+        checkAllowBreaks.setOnCheckedChangeListener { _, isChecked ->
+            allowBreaks = isChecked
+            breakInputsContainer.visibility = if (isChecked) View.VISIBLE else View.GONE
+            if (!isChecked) {
+                breakErrorText.visibility = View.GONE
+            }
+        }
+
+        btnSelectScheduleApps.setOnClickListener {
+            appPickerLauncher.launch(
+                AppPickerActivity.createIntent(requireContext(), selectedPackages),
+            )
+        }
+
+        buildDayChips(daysContainer)
+        updateTimeButtonsAndPreview()
+        updateDayChips()
+        updateAppsSummary()
+
+        btnStartTime.setOnClickListener {
+            showTimePicker(startMinuteOfDay) { picked ->
+                startMinuteOfDay = picked
+                updateTimeButtonsAndPreview()
+            }
+        }
+
+        btnEndTime.setOnClickListener {
+            showTimePicker(endMinuteOfDay) { picked ->
+                endMinuteOfDay = picked
+                updateTimeButtonsAndPreview()
+            }
+        }
+
+        if (isEditing) {
+            btnDelete.visibility = View.VISIBLE
+            btnDelete.setOnClickListener {
+                (requireActivity().application as FocryptApp)
+                    .configRepository
+                    .deleteSchedule(scheduleId)
+                dismiss()
+            }
+        }
+
+        btnCancel.setOnClickListener { dismiss() }
+
+        btnSave.setOnClickListener {
+            if (selectedDays.isEmpty()) {
+                daysErrorText.visibility = View.VISIBLE
+                return@setOnClickListener
+            }
+
+            var breakDuration = 0
+            var breakInterval = 0
+            if (checkAllowBreaks.isChecked) {
+                val parsedDur = editBreakDuration.text.toString().trim().toIntOrNull()
+                val parsedInt = editBreakInterval.text.toString().trim().toIntOrNull()
+                if (parsedDur == null ||
+                    parsedInt == null ||
+                    parsedDur !in 1..BlockSchedule.MAX_BREAK_DURATION_MINUTES ||
+                    parsedInt !in 1..BlockSchedule.MAX_BREAK_INTERVAL_MINUTES
+                ) {
+                    breakErrorText.visibility = View.VISIBLE
+                    return@setOnClickListener
+                }
+                breakErrorText.visibility = View.GONE
+                breakDuration = parsedDur
+                breakInterval = parsedInt
+            }
+
+            val name = nameInput.text.toString().trim().ifEmpty {
+                getString(R.string.editor_default_name)
+            }
+            val schedule = BlockSchedule(
+                id = scheduleId,
+                name = name,
+                enabled = scheduleEnabled,
+                daysOfWeek = selectedDays.toSet(),
+                startMinuteOfDay = startMinuteOfDay,
+                endMinuteOfDay = endMinuteOfDay,
+                blockedPackages = selectedPackages.toSet(),
+                breakDurationMinutes = breakDuration,
+                breakIntervalMinutes = breakInterval,
+            )
+            (requireActivity().application as FocryptApp)
+                .configRepository
+                .upsertSchedule(schedule)
+            dismiss()
+        }
+
+        return AlertDialog.Builder(requireContext())
+            .setView(view)
+            .create()
+    }
+
+    private fun updateAppsSummary() {
+        val ctx = context ?: return
+        if (selectedPackages.isEmpty()) {
+            scheduleAppsSummary.setText(R.string.editor_apps_none)
+            return
+        }
+        val labels = selectedPackages
+            .map { InstalledAppsRepository.getAppLabel(ctx, it) }
+            .sortedWith(String.CASE_INSENSITIVE_ORDER)
+        val preview = labels.take(3).joinToString(", ")
+        val extra = labels.size - 3
+        val appWord = if (labels.size == 1) "app" else "apps"
+        scheduleAppsSummary.text = if (extra > 0) {
+            "${labels.size} $appWord: $preview, +$extra more"
+        } else {
+            "${labels.size} $appWord: $preview"
+        }
+    }
+
+    private fun buildDayChips(container: LinearLayout) {
+        container.removeAllViews()
+        dayButtons.clear()
+
+        val density = resources.displayMetrics.density
+        val marginPx = (3 * density).toInt()
+        val heightPx = (38 * density).toInt()
+
+        for ((index, day) in DayOfWeek.entries.withIndex()) {
+            val chip = TextView(requireContext()).apply {
+                text = day.getDisplayName(TextStyle.NARROW, Locale.getDefault())
+                gravity = Gravity.CENTER
+                textSize = 13f
+                isClickable = true
+                isFocusable = true
+                layoutParams = LinearLayout.LayoutParams(0, heightPx, 1f).apply {
+                    if (index > 0) marginStart = marginPx
+                    if (index < DayOfWeek.entries.lastIndex) marginEnd = marginPx
+                }
+                setOnClickListener {
+                    if (day in selectedDays) {
+                        selectedDays.remove(day)
+                    } else {
+                        selectedDays.add(day)
+                        daysErrorText.visibility = View.GONE
+                    }
+                    updateDayChips()
+                }
+            }
+            dayButtons[day] = chip
+            container.addView(chip)
+        }
+    }
+
+    private fun updateDayChips() {
+        val ctx = requireContext()
+        val density = resources.displayMetrics.density
+        val selectedBg = ContextCompat.getColor(ctx, R.color.accent_primary)
+        val selectedText = ContextCompat.getColor(ctx, R.color.text_on_accent)
+        val unselectedBg = ContextCompat.getColor(ctx, R.color.day_chip_unselected_bg)
+        val unselectedText = ContextCompat.getColor(ctx, R.color.day_chip_unselected_text)
+
+        for ((day, chip) in dayButtons) {
+            val isSelected = day in selectedDays
+            val bg = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 8f * density
+                setColor(if (isSelected) selectedBg else unselectedBg)
+            }
+            chip.background = bg
+            chip.setTextColor(if (isSelected) selectedText else unselectedText)
+            chip.isSelected = isSelected
+            val fullDay = day.getDisplayName(TextStyle.FULL, Locale.getDefault())
+            chip.contentDescription = if (isSelected) "$fullDay selected" else "$fullDay not selected"
+        }
+    }
+
+    private fun updateTimeButtonsAndPreview() {
+        btnStartTime.text = BlockSchedule.formatTime(startMinuteOfDay)
+        btnEndTime.text = BlockSchedule.formatTime(endMinuteOfDay)
+        val previewSchedule = BlockSchedule(
+            id = scheduleId.ifBlank { "preview" },
+            name = "",
+            enabled = true,
+            daysOfWeek = selectedDays,
+            startMinuteOfDay = startMinuteOfDay,
+            endMinuteOfDay = endMinuteOfDay,
+        )
+        previewText.text = previewSchedule.formatRange()
+    }
+
+    private fun showTimePicker(currentMinute: Int, onPicked: (Int) -> Unit) {
+        val hour = currentMinute / 60
+        val minute = currentMinute % 60
+        TimePickerDialog(
+            requireContext(),
+            { _, pickedHour, pickedMinute ->
+                onPicked(pickedHour * 60 + pickedMinute)
+            },
+            hour,
+            minute,
+            DateFormat.is24HourFormat(requireContext()),
+        ).show()
+    }
+
+    companion object {
+        const val TAG = "ScheduleEditorDialog"
+
+        private const val DEFAULT_START_MINUTE = 9 * 60
+        private const val DEFAULT_END_MINUTE = 17 * 60
+        private const val DEFAULT_BREAK_DURATION_TEXT = "10"
+        private const val DEFAULT_BREAK_INTERVAL_TEXT = "60"
+
+        private const val ARG_ID = "arg_id"
+        private const val ARG_NAME = "arg_name"
+        private const val ARG_ENABLED = "arg_enabled"
+        private const val ARG_START_MINUTE = "arg_start_minute"
+        private const val ARG_END_MINUTE = "arg_end_minute"
+        private const val ARG_BREAK_DURATION = "arg_break_duration"
+        private const val ARG_BREAK_INTERVAL = "arg_break_interval"
+        private const val ARG_DAYS = "arg_days"
+        private const val ARG_BLOCKED_PACKAGES = "arg_blocked_packages"
+
+        private const val STATE_ID = "state_id"
+        private const val STATE_EDITING = "state_editing"
+        private const val STATE_ENABLED = "state_enabled"
+        private const val STATE_START_MINUTE = "state_start_minute"
+        private const val STATE_END_MINUTE = "state_end_minute"
+        private const val STATE_ALLOW_BREAKS = "state_allow_breaks"
+        private const val STATE_BREAK_DURATION_TEXT = "state_break_duration_text"
+        private const val STATE_BREAK_INTERVAL_TEXT = "state_break_interval_text"
+        private const val STATE_DAYS = "state_days"
+        private const val STATE_PACKAGES = "state_packages"
+
+        fun newInstance(existing: BlockSchedule?): ScheduleEditorDialog {
+            val dialog = ScheduleEditorDialog()
+            if (existing != null) {
+                dialog.arguments = Bundle().apply {
+                    putString(ARG_ID, existing.id)
+                    putString(ARG_NAME, existing.name)
+                    putBoolean(ARG_ENABLED, existing.enabled)
+                    putInt(ARG_START_MINUTE, existing.startMinuteOfDay)
+                    putInt(ARG_END_MINUTE, existing.endMinuteOfDay)
+                    putInt(ARG_BREAK_DURATION, existing.breakDurationMinutes)
+                    putInt(ARG_BREAK_INTERVAL, existing.breakIntervalMinutes)
+                    putStringArrayList(ARG_DAYS, ArrayList(existing.daysOfWeek.map { it.name }))
+                    putStringArrayList(ARG_BLOCKED_PACKAGES, ArrayList(existing.blockedPackages))
+                }
+            }
+            return dialog
+        }
+    }
+}

@@ -1,0 +1,36 @@
+# Gradle & Kotlin caches / build outputs
+.gradle/
+.kotlin/
+build/
+app/build/
+local.properties
+
+# Android build artifacts & profiling
+*.apk
+*.ap_
+*.aab
+*.dex
+*.class
+*.hprof
+*.log
+captures/
+.cxx/
+.externalNativeBuild/
+.navigation/
+
+# Signing keys & secrets
+*.jks
+*.keystore
+*.p12
+*.pem
+keystore.properties
+
+# IDE, local agent tools, & OS files
+.idea/
+*.iml
+.kilo/
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~

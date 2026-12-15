@@ -1,0 +1,192 @@
+package com.focrypt.app.domain
+
+import java.util.Locale
+
+class PasswordTamperPolicy(
+    private val selfPackageName: String,
+    private val selfAppName: String = "Focrypt",
+) : TamperPolicy {
+
+    private val selfAppLower = selfAppName.lowercase(Locale.ROOT)
+    private val selfPkgLower = selfPackageName.lowercase(Locale.ROOT)
+
+    override fun canModifyConfiguration(
+        config: BlockerConfig,
+        activeSchedules: List<BlockSchedule>,
+        nowEpochMs: Long,
+    ): Boolean {
+        return !config.tamperConfig.isLocked(nowEpochMs)
+    }
+
+    override fun evaluateTamperBlock(
+        context: ForegroundContext,
+        config: BlockerConfig,
+        activeSchedules: List<BlockSchedule>,
+        nowEpochMs: Long,
+    ): BlockDecision.Blocked? {
+        val tamper = config.tamperConfig
+        if (!tamper.isLocked(nowEpochMs)) {
+            return null
+        }
+
+        val pkg = context.packageName ?: return null
+        if (pkg == SETTINGS_INTELLIGENCE_PACKAGE) {
+            return null
+        }
+
+        val clsLower = context.className.orEmpty().lowercase(Locale.ROOT)
+        val titleLower = context.windowTitle.orEmpty().lowercase(Locale.ROOT)
+        val textsLower = context.visibleTexts
+            .asSequence()
+            .map { it.trim().lowercase(Locale.ROOT) }
+            .filter { it.isNotEmpty() }
+            .toList()
+        val combinedText = buildString {
+            if (titleLower.isNotEmpty()) append(titleLower).append('\n')
+            for (t in textsLower) {
+                append(t).append('\n')
+            }
+        }
+
+        val reason = when (pkg) {
+            in INSTALLER_PACKAGES -> evaluateInstaller(clsLower, combinedText)
+            SETTINGS_PACKAGE -> evaluateSettings(clsLower, titleLower, textsLower, combinedText, tamper)
+            else -> null
+        } ?: return null
+
+        return BlockDecision.Blocked(
+            packageName = pkg,
+            activeSchedules = activeSchedules,
+            source = BlockSource.TAMPER_PROTECTION,
+            tamperReason = reason,
+        )
+    }
+
+    private fun evaluateInstaller(clsLower: String, combinedText: String): TamperBlockReason? {
+        val mentionsSelf = selfAppLower in combinedText || selfPkgLower in combinedText
+        if (!mentionsSelf) return null
+
+        val isUninstall = "uninstall" in clsLower ||
+            "uninstall" in combinedText ||
+            "remove" in combinedText ||
+            "delete" in combinedText
+        return if (isUninstall) TamperBlockReason.UNINSTALL_SELF else null
+    }
+
+    private fun evaluateSettings(
+        clsLower: String,
+        titleLower: String,
+        textsLower: List<String>,
+        combinedText: String,
+        tamper: TamperConfig,
+    ): TamperBlockReason? {
+        val isHomepage = isSettingsHomepage(clsLower)
+
+        if ("deviceadmin" in clsLower) {
+            return TamperBlockReason.DEVICE_ADMIN
+        }
+        if (!isHomepage && (
+                "device admin apps" in combinedText ||
+                    "device administrator" in combinedText ||
+                    "deactivate this device admin" in combinedText ||
+                    (selfAppLower in combinedText && "deactivate" in combinedText)
+                )
+        ) {
+            return TamperBlockReason.DEVICE_ADMIN
+        }
+
+        if (tamper.blockDeveloperOptions) {
+            if ("developmentsettings" in clsLower) {
+                return TamperBlockReason.DEVELOPER_OPTIONS
+            }
+            if (!isHomepage && (
+                    "developer options" in titleLower ||
+                        textsLower.take(5).any { "developer options" in it } ||
+                        "usb debugging" in combinedText ||
+                        "revoke usb debugging" in combinedText ||
+                        "wireless debugging" in combinedText ||
+                        "oem unlocking" in combinedText
+                    )
+            ) {
+                return TamperBlockReason.DEVELOPER_OPTIONS
+            }
+        }
+
+        if (tamper.blockDateAndTime) {
+            if ("datetime" in clsLower) {
+                return TamperBlockReason.DATE_AND_TIME
+            }
+            if (!isHomepage && (
+                    "date and time" in titleLower ||
+                        "date & time" in titleLower ||
+                        (("date and time" in combinedText || "date & time" in combinedText) &&
+                            ("automatic date" in combinedText ||
+                                "set date" in combinedText ||
+                                "set time" in combinedText ||
+                                "time zone" in combinedText))
+                    )
+            ) {
+                return TamperBlockReason.DATE_AND_TIME
+            }
+        }
+
+        if (tamper.blockLanguageSettings) {
+            if ("languagesettings" in clsLower ||
+                "languageandinput" in clsLower ||
+                "localepicker" in clsLower
+            ) {
+                return TamperBlockReason.LANGUAGE_SETTINGS
+            }
+            if (!isHomepage && (
+                    "language" in titleLower ||
+                        "add language" in combinedText
+                    )
+            ) {
+                return TamperBlockReason.LANGUAGE_SETTINGS
+            }
+        }
+
+        val mentionsSelf = selfAppLower in combinedText || selfPkgLower in combinedText
+        if (!isHomepage && mentionsSelf) {
+            if ("installedappdetails" in clsLower ||
+                "force stop" in combinedText ||
+                "app info" in combinedText ||
+                "clear data" in combinedText ||
+                "clear cache" in combinedText ||
+                "restricted settings" in combinedText ||
+                ("uninstall" in combinedText && "accessibility" !in combinedText)
+            ) {
+                return TamperBlockReason.APP_INFO_SELF
+            }
+
+            if ("accessibility" in clsLower ||
+                selfAppLower in titleLower ||
+                "accessibility" in combinedText ||
+                "turn off" in combinedText ||
+                "shortcut" in combinedText ||
+                "installed apps" in combinedText
+            ) {
+                return TamperBlockReason.ACCESSIBILITY_SETTINGS
+            }
+        }
+
+        return null
+    }
+
+    private fun isSettingsHomepage(clsLower: String): Boolean {
+        return clsLower == "com.android.settings.settings" ||
+            clsLower.endsWith(".settingshomepageactivity") ||
+            clsLower.endsWith(".toplevelsettings")
+    }
+
+    companion object {
+        const val SETTINGS_PACKAGE = "com.android.settings"
+        const val SETTINGS_INTELLIGENCE_PACKAGE = "com.android.settings.intelligence"
+
+        val INSTALLER_PACKAGES = setOf(
+            "com.google.android.packageinstaller",
+            "com.android.packageinstaller",
+            "com.samsung.android.packageinstaller",
+        )
+    }
+}

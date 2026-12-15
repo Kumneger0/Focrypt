@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Focrypt</string>
+    <string name="app_subtitle">Lightweight app blocker</string>
+
+    <string name="accessibility_service_label">Focrypt App Blocker</string>
+    <string name="accessibility_service_description">Detects when a user-selected blocked app enters the foreground during an active schedule, or when protected Settings/uninstall screens are opened while Tamper Protection is locked. Focrypt does not transmit any data.</string>
+
+    <string name="device_admin_label">Focrypt Tamper Protection</string>
+    <string name="device_admin_explanation">Prevents direct uninstallation of Focrypt while Tamper Protection is active.</string>
+    <string name="device_admin_disable_warning">Deactivating Device Admin removes uninstall protection for Focrypt.</string>
+
+    <string name="status_disabled_title">Blocking Inactive — Accessibility Disabled</string>
+    <string name="status_disabled_body">Enable Focrypt\'s Accessibility Service so it can detect when blocked apps open. On Android 13+, if the switch is restricted, open App Info, tap the 3-dot menu, and tap "Allow restricted settings".</string>
+    <string name="status_connecting_title">Accessibility Enabled — Waiting for Service</string>
+    <string name="status_connecting_body">Accessibility permission is enabled. If blocking does not start, toggle Focrypt off and back on in Accessibility settings.</string>
+    <string name="status_active_title">Blocking Active</string>
+    <string name="status_on_break_title">On Break</string>
+    <string name="status_on_break_body_format">Apps unblocked for %1$s. Tamper Protection stays active.</string>
+    <string name="btn_take_break_format">Take %1$dm Break</string>
+    <string name="btn_end_break_early">End Break Early</string>
+    <string name="btn_end_all_breaks">End All Breaks</string>
+    <string name="break_available_in_format">%1$dm break available in %2$s</string>
+    <string name="break_ready_format">%1$dm break available now</string>
+    <string name="status_setup_title">Setup Needed</string>
+    <string name="status_armed_title">Protection Armed</string>
+
+    <string name="btn_enable_accessibility">Enable Accessibility</string>
+    <string name="btn_app_info">App Info</string>
+    <string name="btn_add_schedule">+ New</string>
+    <string name="cd_settings">Settings</string>
+    <string name="home_usb_warning_strip">USB Debugging is ON — tap to open Settings &amp; turn it off.</string>
+
+    <string name="section_schedules">Schedules</string>
+    <string name="schedules_empty_title">No schedules yet</string>
+    <string name="schedules_empty">Tap + New to create a schedule and pick which apps it blocks.</string>
+    <string name="badge_active">Active</string>
+    <string name="badge_on_break">On break</string>
+
+    <string name="settings_title">Settings</string>
+    <string name="settings_system_title">Protection &amp; Permissions</string>
+    <string name="settings_a11y_label">Accessibility Service</string>
+    <string name="settings_battery_label">Battery Optimization</string>
+    <string name="settings_battery_unrestricted">Unrestricted</string>
+    <string name="settings_battery_optimized">Optimized (may sleep)</string>
+    <string name="settings_status_enabled">Enabled</string>
+    <string name="settings_status_disabled">Disabled</string>
+    <string name="settings_backup_title">Backup &amp; Restore</string>
+    <string name="settings_backup_subtitle">Export your schedules, blocked apps, and break rules to a local JSON file. Tamper Protection passcodes are never exported.</string>
+    <string name="btn_export_backup">Export Backup</string>
+    <string name="btn_restore_backup">Restore Backup</string>
+    <string name="backup_export_success">Exported %1$d schedule(s).</string>
+    <string name="backup_export_failed">Could not export backup file.</string>
+    <string name="backup_restore_confirm_title">Restore Backup?</string>
+    <string name="backup_restore_confirm_body">Replace your current schedules with %1$d schedule(s) from this backup? Tamper Protection will stay unchanged.</string>
+    <string name="btn_restore_confirm">Restore</string>
+    <string name="backup_restore_success">Restored %1$d schedule(s).</string>
+    <string name="backup_restore_invalid">Invalid backup file — no changes were made.</string>
+    <string name="settings_footer">Focrypt v0.1.0 · Offline · Zero network permissions</string>
+
+    <string name="picker_title">Select Apps</string>
+    <string name="picker_done">Done</string>
+    <string name="picker_search_hint">Search installed apps</string>
+    <string name="picker_empty">No matching launchable apps found.</string>
+    <string name="cd_back">Back</string>
+
+    <string name="editor_new_title">New Schedule</string>
+    <string name="editor_edit_title">Edit Schedule</string>
+    <string name="editor_name_hint">Schedule name (e.g. Work Focus)</string>
+    <string name="editor_default_name">Focus Schedule</string>
+    <string name="editor_start_label">Start</string>
+    <string name="editor_end_label">End</string>
+    <string name="editor_days_label">Active days</string>
+    <string name="editor_days_error">Select at least one day of the week.</string>
+    <string name="editor_apps_label">Apps blocked by this schedule</string>
+    <string name="editor_apps_none">No apps selected yet</string>
+    <string name="editor_select_apps">Select Apps</string>
+    <string name="editor_allow_breaks">Allow scheduled breaks</string>
+    <string name="editor_break_duration_label">Break (min)</string>
+    <string name="editor_break_interval_label">Every (min)</string>
+    <string name="editor_break_error">Enter break (1–180 min) and interval (1–1440 min).</string>
+    <string name="btn_save">Save</string>
+    <string name="btn_cancel">Cancel</string>
+    <string name="btn_delete">Delete</string>
+
+    <string name="blocked_title">App Blocked</string>
+    <string name="blocked_message_format">%1$s is blocked right now</string>
+    <string name="blocked_schedule_format">Active schedule: %1$s</string>
+    <string name="tamper_blocked_title">Locked by Tamper Protection</string>
+    <string name="tamper_block_developer_options">Developer options &amp; USB debugging are locked while Tamper Protection is active.</string>
+    <string name="tamper_block_device_admin">Device admin settings are locked while Tamper Protection is active.</string>
+    <string name="tamper_block_accessibility">Focrypt accessibility settings are locked while Tamper Protection is active.</string>
+    <string name="tamper_block_app_info">Focrypt app info is locked while Tamper Protection is active.</string>
+    <string name="tamper_block_uninstall">Uninstalling Focrypt is blocked while Tamper Protection is active.</string>
+    <string name="tamper_block_date_time">Date &amp; time settings are locked while Tamper Protection is active.</string>
+    <string name="tamper_block_language">Language settings are locked while Tamper Protection is active.</string>
+    <string name="tamper_block_generic">This system screen is locked by Tamper Protection.</string>
+    <string name="btn_go_home">Go to Home Screen</string>
+    <string name="btn_open_focrypt">Open Focrypt</string>
+
+    <string name="tamper_card_title">Tamper Protection</string>
+    <string name="tamper_status_off">Off — Anyone can change schedules, apps, or uninstall Focrypt.</string>
+    <string name="tamper_status_locked">Active — Schedules, apps, protected Settings, and uninstall are locked.</string>
+    <string name="tamper_status_locked_owner">Active (Device Owner) — OS-level uninstall, Safe Boot, and protected policies are locked.</string>
+    <string name="tamper_status_unlocked_format">Temporarily unlocked (%1$d min remaining). Settings &amp; apps can be edited.</string>
+    <string name="tamper_usb_warning_unlocked">Warning: USB Debugging is ON. Turn it off in Developer options before locking so ADB cannot bypass Focrypt.</string>
+    <string name="tamper_usb_warning_locked">Warning: USB Debugging is currently ON. Unlock temporarily and turn off USB Debugging in Developer options for stronger protection.</string>
+    <string name="tamper_battery_hint">Tip: Set Focrypt battery usage to Unrestricted so the OS does not unbind Accessibility in the background.</string>
+    <string name="btn_enable_tamper">Enable Tamper Protection</string>
+    <string name="btn_unlock_tamper">Unlock with Passcode</string>
+    <string name="btn_lock_now">Lock Now</string>
+    <string name="btn_disable_tamper">Disable</string>
+    <string name="btn_clear_device_owner">Clear Device Owner</string>
+    <string name="btn_open_dev_options">Open Developer Options</string>
+    <string name="btn_battery_settings">Battery Settings</string>
+
+    <string name="tamper_setup_title">Enable Tamper Protection</string>
+    <string name="tamper_setup_subtitle">Have a trusted friend or relative set a passcode (4+ digits or characters) so you cannot change settings or uninstall Focrypt.</string>
+    <string name="tamper_admin_active">Device Admin: Active (blocks direct uninstall)</string>
+    <string name="tamper_admin_inactive">Device Admin: Not active (activate below to block uninstall)</string>
+    <string name="btn_activate_admin">Activate Device Admin</string>
+    <string name="tamper_passcode_hint">Passcode (4+ digits or characters)</string>
+    <string name="tamper_passcode_confirm_hint">Confirm passcode</string>
+    <string name="tamper_opt_dev_options">Block Developer options &amp; USB debugging</string>
+    <string name="tamper_opt_date_time">Block Date &amp; time settings</string>
+    <string name="tamper_opt_language">Block Language settings</string>
+    <string name="tamper_err_short">Passcode must be at least 4 characters.</string>
+    <string name="tamper_err_mismatch">Passcodes do not match.</string>
+    <string name="btn_enable_and_lock">Enable &amp; Lock</string>
+
+    <string name="tamper_verify_title">Enter Passcode</string>
+    <string name="tamper_verify_subtitle">Enter the Tamper Protection passcode to unlock settings for 5 minutes or disable protection.</string>
+    <string name="tamper_verify_hint">Passcode</string>
+    <string name="tamper_verify_wrong">Incorrect passcode.</string>
+    <string name="btn_unlock_5min">Unlock 5 min</string>
+    <string name="btn_disable_protection">Disable Protection</string>
+</resources>

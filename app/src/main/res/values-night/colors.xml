@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg_screen">#0B111B</color>
+    <color name="bg_card">#141C28</color>
+    <color name="bg_card_subtle">#1E293B</color>
+    <color name="border_subtle">#273549</color>
+
+    <color name="text_primary">#F8FAFC</color>
+    <color name="text_secondary">#CBD5E1</color>
+    <color name="text_muted">#94A3B8</color>
+    <color name="text_on_accent">#FFFFFF</color>
+
+    <color name="accent_primary">#3B82F6</color>
+    <color name="accent_primary_pressed">#2563EB</color>
+    <color name="accent_subtle">#172554</color>
+    <color name="ripple_subtle">#26FFFFFF</color>
+    <color name="ripple_on_accent">#33FFFFFF</color>
+
+    <color name="status_disabled_bg">#35161B</color>
+    <color name="status_disabled_border">#7F1D1D</color>
+    <color name="status_disabled_text">#FCA5A5</color>
+
+    <color name="status_active_bg">#102B20</color>
+    <color name="status_active_border">#166534</color>
+    <color name="status_active_text">#6EE7B7</color>
+
+    <color name="status_setup_bg">#332410</color>
+    <color name="status_setup_border">#92400E</color>
+    <color name="status_setup_text">#FCD34D</color>
+
+    <color name="status_armed_bg">#14233F</color>
+    <color name="status_armed_border">#1E40AF</color>
+    <color name="status_armed_text">#93C5FD</color>
+
+    <color name="danger_text">#F87171</color>
+    <color name="day_chip_unselected_bg">#243247</color>
+    <color name="day_chip_unselected_text">#CBD5E1</color>
+
+    <color name="launcher_bg">#1E3A8A</color>
+</resources>

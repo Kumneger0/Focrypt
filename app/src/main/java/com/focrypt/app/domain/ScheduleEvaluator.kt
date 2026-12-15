@@ -1,0 +1,78 @@
+package com.focrypt.app.domain
+
+import java.time.LocalTime
+import java.time.ZonedDateTime
+
+class ScheduleEvaluator {
+
+    fun isScheduleActive(schedule: BlockSchedule, now: ZonedDateTime): Boolean {
+        if (!schedule.enabled || schedule.daysOfWeek.isEmpty()) {
+            return false
+        }
+
+        val today = now.dayOfWeek
+        val yesterday = today.minus(1)
+        val minuteOfDay = now.hour * 60 + now.minute
+        val start = schedule.startMinuteOfDay
+        val end = schedule.endMinuteOfDay
+
+        return when {
+            start < end -> {
+                today in schedule.daysOfWeek && minuteOfDay >= start && minuteOfDay < end
+            }
+            start > end -> {
+                (today in schedule.daysOfWeek && minuteOfDay >= start) ||
+                    (yesterday in schedule.daysOfWeek && minuteOfDay < end)
+            }
+            else -> {
+                if (start == 0) {
+                    today in schedule.daysOfWeek
+                } else {
+                    (today in schedule.daysOfWeek && minuteOfDay >= start) ||
+                        (yesterday in schedule.daysOfWeek && minuteOfDay < end)
+                }
+            }
+        }
+    }
+
+    fun currentWindowStart(schedule: BlockSchedule, now: ZonedDateTime): ZonedDateTime? {
+        if (!isScheduleActive(schedule, now)) {
+            return null
+        }
+
+        val today = now.dayOfWeek
+        val minuteOfDay = now.hour * 60 + now.minute
+        val start = schedule.startMinuteOfDay
+        val end = schedule.endMinuteOfDay
+        val startTime = LocalTime.of(start / 60, start % 60)
+
+        val startDate = when {
+            start < end -> now.toLocalDate()
+            start > end -> {
+                if (today in schedule.daysOfWeek && minuteOfDay >= start) {
+                    now.toLocalDate()
+                } else {
+                    now.toLocalDate().minusDays(1)
+                }
+            }
+            else -> {
+                if (start == 0 || (today in schedule.daysOfWeek && minuteOfDay >= start)) {
+                    now.toLocalDate()
+                } else {
+                    now.toLocalDate().minusDays(1)
+                }
+            }
+        }
+
+        return ZonedDateTime.of(startDate, startTime, now.zone)
+    }
+
+    fun activeSchedules(schedules: List<BlockSchedule>, now: ZonedDateTime): List<BlockSchedule> {
+        if (schedules.isEmpty()) return emptyList()
+        return schedules.filter { isScheduleActive(it, now) }
+    }
+
+    fun isAnyScheduleActive(schedules: List<BlockSchedule>, now: ZonedDateTime): Boolean {
+        return schedules.any { isScheduleActive(it, now) }
+    }
+}

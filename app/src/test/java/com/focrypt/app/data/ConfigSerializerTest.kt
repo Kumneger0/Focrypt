@@ -1,0 +1,224 @@
+package com.focrypt.app.data
+
+import com.focrypt.app.domain.BlockSchedule
+import com.focrypt.app.domain.BlockerConfig
+import com.focrypt.app.domain.ScheduleBreakState
+import com.focrypt.app.domain.TamperConfig
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.DayOfWeek
+
+class ConfigSerializerTest {
+
+    @Test
+    fun roundTripPreservesPerSchedulePackagesTamperAndBreakStates() {
+        val original = BlockerConfig(
+            schedules = listOf(
+                BlockSchedule(
+                    id = "s1",
+                    name = "Morning",
+                    enabled = true,
+                    daysOfWeek = BlockSchedule.WEEKDAYS,
+                    startMinuteOfDay = 9 * 60,
+                    endMinuteOfDay = 12 * 60,
+                    blockedPackages = setOf("com.example.instagram", "com.example.tiktok"),
+                    breakDurationMinutes = 10,
+                    breakIntervalMinutes = 60,
+                ),
+                BlockSchedule(
+                    id = "s2",
+                    name = "Evening",
+                    enabled = false,
+                    daysOfWeek = setOf(DayOfWeek.FRIDAY, DayOfWeek.SATURDAY),
+                    startMinuteOfDay = 20 * 60,
+                    endMinuteOfDay = 23 * 60,
+                    blockedPackages = setOf("com.example.youtube"),
+                ),
+            ),
+            tamperConfig = TamperConfig(
+                enabled = true,
+                passcodeHash = "hashBase64==",
+                passcodeSalt = "saltBase64==",
+                blockDeveloperOptions = true,
+                blockDateAndTime = false,
+                blockLanguageSettings = true,
+                temporaryUnlockUntilEpochMs = 1_700_000_500_000L,
+            ),
+            breakStates = mapOf(
+                "s1" to ScheduleBreakState(
+                    activeBreakUntilEpochMs = 1_700_000_600_000L,
+                    lastBreakEndedAtEpochMs = 1_700_000_600_000L,
+                ),
+            ),
+        )
+
+        val json = ConfigSerializer.serialize(original)
+        val restored = ConfigSerializer.deserialize(json)
+
+        assertEquals(original, restored)
+    }
+
+    @Test
+    fun legacyGlobalBlockedPackagesMigrateOntoSchedulesWithoutOwnPackageList() {
+        val v3Json = """
+            {
+              "schemaVersion": 3,
+              "blockedPackages": ["com.example.legacy1", "com.example.legacy2"],
+              "schedules": [
+                {
+                  "id": "legacy-sched",
+                  "name": "Work",
+                  "enabled": true,
+                  "daysOfWeek": ["MONDAY"],
+                  "startMinuteOfDay": 540,
+                  "endMinuteOfDay": 1020
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = ConfigSerializer.deserialize(v3Json)
+        assertEquals(1, parsed.schedules.size)
+        assertEquals(
+            setOf("com.example.legacy1", "com.example.legacy2"),
+            parsed.schedules.single().blockedPackages,
+        )
+        assertEquals(TamperConfig(), parsed.tamperConfig)
+        assertEquals(emptyMap<String, ScheduleBreakState>(), parsed.breakStates)
+    }
+
+    @Test
+    fun emptyConfigRoundTripsCleanly() {
+        val empty = BlockerConfig()
+        val restored = ConfigSerializer.deserialize(ConfigSerializer.serialize(empty))
+        assertEquals(empty, restored)
+    }
+
+    @Test
+    fun nullBlankAndCorruptJsonFallBackToEmptyConfig() {
+        assertEquals(BlockerConfig(), ConfigSerializer.deserialize(null))
+        assertEquals(BlockerConfig(), ConfigSerializer.deserialize(""))
+        assertEquals(BlockerConfig(), ConfigSerializer.deserialize("   "))
+        assertEquals(BlockerConfig(), ConfigSerializer.deserialize("{not valid json"))
+    }
+
+    @Test
+    fun invalidScheduleEntriesAreSkippedWithoutDroppingValidEntries() {
+        val raw = """
+            {
+              "schemaVersion": 4,
+              "schedules": [
+                {
+                  "id": "",
+                  "name": "Missing Id",
+                  "enabled": true,
+                  "daysOfWeek": ["MONDAY"],
+                  "startMinuteOfDay": 60,
+                  "endMinuteOfDay": 120
+                },
+                {
+                  "id": "bad-minute",
+                  "name": "Bad Minute",
+                  "enabled": true,
+                  "daysOfWeek": ["MONDAY"],
+                  "startMinuteOfDay": 1500,
+                  "endMinuteOfDay": 120
+                },
+                {
+                  "id": "valid-1",
+                  "name": "Valid",
+                  "enabled": true,
+                  "daysOfWeek": ["MONDAY", "NOT_A_DAY", "WEDNESDAY"],
+                  "startMinuteOfDay": 540,
+                  "endMinuteOfDay": 1020,
+                  "blockedPackages": ["com.valid.app", "", "   "]
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = ConfigSerializer.deserialize(raw)
+        assertEquals(1, parsed.schedules.size)
+        val valid = parsed.schedules.single()
+        assertEquals("valid-1", valid.id)
+        assertEquals(setOf("com.valid.app"), valid.blockedPackages)
+        assertEquals(setOf(DayOfWeek.MONDAY, DayOfWeek.WEDNESDAY), valid.daysOfWeek)
+        assertEquals(540, valid.startMinuteOfDay)
+        assertEquals(1020, valid.endMinuteOfDay)
+    }
+
+    @Test
+    fun backupExportExcludesTamperCredentialsAndBreakStatesAndRestoresCleanly() {
+        val original = BlockerConfig(
+            schedules = listOf(
+                BlockSchedule(
+                    id = "s1",
+                    name = "Morning",
+                    enabled = true,
+                    daysOfWeek = BlockSchedule.WEEKDAYS,
+                    startMinuteOfDay = 8 * 60,
+                    endMinuteOfDay = 12 * 60,
+                    blockedPackages = setOf("com.example.instagram"),
+                    breakDurationMinutes = 10,
+                    breakIntervalMinutes = 60,
+                ),
+            ),
+            tamperConfig = TamperConfig(
+                enabled = true,
+                passcodeHash = "secretHash==",
+                passcodeSalt = "secretSalt==",
+            ),
+            breakStates = mapOf(
+                "s1" to ScheduleBreakState(1_700_000_600_000L, 1_700_000_600_000L),
+            ),
+        )
+
+        val backupJson = ConfigSerializer.serializeBackup(original)
+        assertFalse(backupJson.contains("secretHash"))
+        assertFalse(backupJson.contains("secretSalt"))
+        assertFalse(backupJson.contains("breakStates"))
+
+        val parsed = ConfigSerializer.deserializeBackup(backupJson)
+        assertTrue(parsed is BackupParseResult.Success)
+        assertEquals(original.schedules, (parsed as BackupParseResult.Success).schedules)
+    }
+
+    @Test
+    fun backupDeserializeRejectsCorruptOrMissingSchedulesJson() {
+        assertEquals(BackupParseResult.Invalid, ConfigSerializer.deserializeBackup(null))
+        assertEquals(BackupParseResult.Invalid, ConfigSerializer.deserializeBackup(""))
+        assertEquals(BackupParseResult.Invalid, ConfigSerializer.deserializeBackup("{bad json"))
+        assertEquals(BackupParseResult.Invalid, ConfigSerializer.deserializeBackup("""{"schemaVersion":4}"""))
+        assertEquals(
+            BackupParseResult.Invalid,
+            ConfigSerializer.deserializeBackup("""{"schedules":[{"id":""}]}"""),
+        )
+    }
+
+    @Test
+    fun backupDeserializeMigratesLegacyGlobalBlockedPackages() {
+        val legacyJson = """
+            {
+              "schemaVersion": 3,
+              "blockedPackages": ["com.example.legacy"],
+              "schedules": [
+                {
+                  "id": "s1",
+                  "name": "Focus",
+                  "enabled": true,
+                  "daysOfWeek": ["TUESDAY"],
+                  "startMinuteOfDay": 540,
+                  "endMinuteOfDay": 1020
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = ConfigSerializer.deserializeBackup(legacyJson)
+        assertTrue(parsed is BackupParseResult.Success)
+        val restored = (parsed as BackupParseResult.Success).schedules.single()
+        assertEquals(setOf("com.example.legacy"), restored.blockedPackages)
+    }
+}

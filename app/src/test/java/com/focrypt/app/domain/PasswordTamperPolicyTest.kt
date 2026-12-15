@@ -1,0 +1,282 @@
+package com.focrypt.app.domain
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PasswordTamperPolicyTest {
+
+    private val policy = PasswordTamperPolicy(
+        selfPackageName = "com.focrypt.app",
+        selfAppName = "Focrypt",
+    )
+
+    private val nowMs = 1_700_000_000_000L
+
+    private fun lockedConfig(
+        blockDev: Boolean = true,
+        blockDateTime: Boolean = true,
+        blockLanguage: Boolean = true,
+        unlockUntilMs: Long = 0L,
+    ): BlockerConfig {
+        val hashed = PasscodeHasher.hash("1234")
+        return BlockerConfig(
+            schedules = emptyList(),
+            tamperConfig = TamperConfig(
+                enabled = true,
+                passcodeHash = hashed.hashBase64,
+                passcodeSalt = hashed.saltBase64,
+                blockDeveloperOptions = blockDev,
+                blockDateAndTime = blockDateTime,
+                blockLanguageSettings = blockLanguage,
+                temporaryUnlockUntilEpochMs = unlockUntilMs,
+            ),
+        )
+    }
+
+    @Test
+    fun enforcesAllTimeEvenWithoutActiveSchedules() {
+        val config = lockedConfig()
+        val result = policy.evaluateTamperBlock(
+            context = ForegroundContext(
+                packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+                className = "com.android.settings.Settings\$DevelopmentSettingsDashboardActivity",
+            ),
+            config = config,
+            activeSchedules = emptyList(),
+            nowEpochMs = nowMs,
+        )
+
+        assertEquals(TamperBlockReason.DEVELOPER_OPTIONS, result?.tamperReason)
+        assertEquals(BlockSource.TAMPER_PROTECTION, result?.source)
+        assertFalse(policy.canModifyConfiguration(config, emptyList(), nowMs))
+    }
+
+    @Test
+    fun blocksProtectedSettingsScreensAndSelfUninstall() {
+        val config = lockedConfig()
+
+        val devBySubSettingsText = policy.evaluateTamperBlock(
+            context = ForegroundContext(
+                packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+                className = "com.android.settings.SubSettings",
+                windowTitle = "Developer options",
+                visibleTexts = listOf("Developer options", "USB debugging"),
+            ),
+            config = config,
+            activeSchedules = emptyList(),
+            nowEpochMs = nowMs,
+        )
+        assertEquals(TamperBlockReason.DEVELOPER_OPTIONS, devBySubSettingsText?.tamperReason)
+
+        val deviceAdmin = policy.evaluateTamperBlock(
+            context = ForegroundContext(
+                packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+                className = "com.android.settings.Settings\$DeviceAdminSettingsActivity",
+            ),
+            config = config,
+            activeSchedules = emptyList(),
+            nowEpochMs = nowMs,
+        )
+        assertEquals(TamperBlockReason.DEVICE_ADMIN, deviceAdmin?.tamperReason)
+
+        val samsungAdminDetail = policy.evaluateTamperBlock(
+            context = ForegroundContext(
+                packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+                className = "com.samsung.android.settings.applications.specialaccess.SecDeviceAdminAdd",
+            ),
+            config = config,
+            activeSchedules = emptyList(),
+            nowEpochMs = nowMs,
+        )
+        assertEquals(TamperBlockReason.DEVICE_ADMIN, samsungAdminDetail?.tamperReason)
+
+        val appInfoSelf = policy.evaluateTamperBlock(
+            context = ForegroundContext(
+                packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+                className = "com.android.settings.applications.InstalledAppDetails",
+                visibleTexts = listOf("App info", "Focrypt", "Force stop", "Uninstall"),
+            ),
+            config = config,
+            activeSchedules = emptyList(),
+            nowEpochMs = nowMs,
+        )
+        assertEquals(TamperBlockReason.APP_INFO_SELF, appInfoSelf?.tamperReason)
+
+        val accessibilitySelf = policy.evaluateTamperBlock(
+            context = ForegroundContext(
+                packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+                className = "com.android.settings.SubSettings",
+                windowTitle = "Focrypt App Blocker",
+                visibleTexts = listOf("Focrypt App Blocker", "Turn off", "Accessibility"),
+            ),
+            config = config,
+            activeSchedules = emptyList(),
+            nowEpochMs = nowMs,
+        )
+        assertEquals(TamperBlockReason.ACCESSIBILITY_SETTINGS, accessibilitySelf?.tamperReason)
+
+        val uninstallSelf = policy.evaluateTamperBlock(
+            context = ForegroundContext(
+                packageName = "com.google.android.packageinstaller",
+                className = "com.android.packageinstaller.UninstallerActivity",
+                visibleTexts = listOf("Focrypt", "Do you want to uninstall this app?", "Uninstall"),
+            ),
+            config = config,
+            activeSchedules = emptyList(),
+            nowEpochMs = nowMs,
+        )
+        assertEquals(TamperBlockReason.UNINSTALL_SELF, uninstallSelf?.tamperReason)
+
+        val dateTime = policy.evaluateTamperBlock(
+            context = ForegroundContext(
+                packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+                className = "com.android.settings.Settings\$DateTimeSettingsActivity",
+            ),
+            config = config,
+            activeSchedules = emptyList(),
+            nowEpochMs = nowMs,
+        )
+        assertEquals(TamperBlockReason.DATE_AND_TIME, dateTime?.tamperReason)
+
+        val language = policy.evaluateTamperBlock(
+            context = ForegroundContext(
+                packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+                className = "com.android.settings.Settings\$LanguageSettingsActivity",
+            ),
+            config = config,
+            activeSchedules = emptyList(),
+            nowEpochMs = nowMs,
+        )
+        assertEquals(TamperBlockReason.LANGUAGE_SETTINGS, language?.tamperReason)
+    }
+
+    @Test
+    fun allowsNormalSettingsSearchHomepageWifiAndOtherApps() {
+        val config = lockedConfig()
+
+        // Settings search app
+        assertNull(
+            policy.evaluateTamperBlock(
+                ForegroundContext(
+                    packageName = PasswordTamperPolicy.SETTINGS_INTELLIGENCE_PACKAGE,
+                    className = "com.android.settings.intelligence.search.SearchActivity",
+                    visibleTexts = listOf("USB debugging", "Developer options"),
+                ),
+                config,
+                emptyList(),
+                nowMs,
+            ),
+        )
+
+        // Settings homepage
+        assertNull(
+            policy.evaluateTamperBlock(
+                ForegroundContext(
+                    packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+                    className = "com.android.settings.Settings",
+                    visibleTexts = listOf("Connections", "Developer options", "Date and time"),
+                ),
+                config,
+                emptyList(),
+                nowMs,
+            ),
+        )
+
+        // Wi-Fi settings
+        assertNull(
+            policy.evaluateTamperBlock(
+                ForegroundContext(
+                    packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+                    className = "com.android.settings.Settings\$WifiSettingsActivity",
+                    windowTitle = "Wi-Fi",
+                    visibleTexts = listOf("Wi-Fi", "On"),
+                ),
+                config,
+                emptyList(),
+                nowMs,
+            ),
+        )
+
+        // App info for another app
+        assertNull(
+            policy.evaluateTamperBlock(
+                ForegroundContext(
+                    packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+                    className = "com.android.settings.applications.InstalledAppDetails",
+                    visibleTexts = listOf("App info", "Calculator", "Force stop", "Uninstall"),
+                ),
+                config,
+                emptyList(),
+                nowMs,
+            ),
+        )
+
+        // Uninstall for another app
+        assertNull(
+            policy.evaluateTamperBlock(
+                ForegroundContext(
+                    packageName = "com.google.android.packageinstaller",
+                    className = "com.android.packageinstaller.UninstallerActivity",
+                    visibleTexts = listOf("Calculator", "Uninstall"),
+                ),
+                config,
+                emptyList(),
+                nowMs,
+            ),
+        )
+    }
+
+    @Test
+    fun respectsTemporaryUnlockWindowAndPerOptionToggles() {
+        val tempUnlocked = lockedConfig(unlockUntilMs = nowMs + 60_000L)
+        val devContext = ForegroundContext(
+            packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+            className = "com.android.settings.Settings\$DevelopmentSettingsDashboardActivity",
+        )
+
+        // While unlocked
+        assertNull(policy.evaluateTamperBlock(devContext, tempUnlocked, emptyList(), nowMs))
+        assertTrue(policy.canModifyConfiguration(tempUnlocked, emptyList(), nowMs))
+
+        // At exact expiry boundary -> locked again
+        val atExpiry = nowMs + 60_000L
+        assertEquals(
+            TamperBlockReason.DEVELOPER_OPTIONS,
+            policy.evaluateTamperBlock(devContext, tempUnlocked, emptyList(), atExpiry)?.tamperReason,
+        )
+        assertFalse(policy.canModifyConfiguration(tempUnlocked, emptyList(), atExpiry))
+
+        // Optional toggles disabled
+        val optionalOff = lockedConfig(
+            blockDev = false,
+            blockDateTime = false,
+            blockLanguage = false,
+        )
+        assertNull(policy.evaluateTamperBlock(devContext, optionalOff, emptyList(), nowMs))
+        assertNull(
+            policy.evaluateTamperBlock(
+                ForegroundContext(
+                    packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+                    className = "com.android.settings.Settings\$DateTimeSettingsActivity",
+                ),
+                optionalOff,
+                emptyList(),
+                nowMs,
+            ),
+        )
+        assertNull(
+            policy.evaluateTamperBlock(
+                ForegroundContext(
+                    packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+                    className = "com.android.settings.Settings\$LanguageSettingsActivity",
+                ),
+                optionalOff,
+                emptyList(),
+                nowMs,
+            ),
+        )
+    }
+}
