@@ -118,6 +118,28 @@ class PasswordTamperPolicyTest {
         )
         assertEquals(TamperBlockReason.ACCESSIBILITY_SETTINGS, accessibilitySelf?.tamperReason)
 
+        // General Accessibility screen: Focrypt is listed among installed services, and
+        // another service has a "Turn off" toggle. Must NOT block — only Focrypt's own
+        // accessibility detail page is guarded.
+        val accessibilityGeneralList = policy.evaluateTamperBlock(
+            context = ForegroundContext(
+                packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+                className = "com.android.settings.SubSettings",
+                windowTitle = "Accessibility",
+                visibleTexts = listOf(
+                    "Accessibility",
+                    "Installed services",
+                    "Focrypt App Blocker",
+                    "Turn off TalkBack",
+                    "TalkBack",
+                ),
+            ),
+            config = config,
+            activeSchedules = emptyList(),
+            nowEpochMs = nowMs,
+        )
+        assertNull(accessibilityGeneralList?.tamperReason)
+
         val uninstallSelf = policy.evaluateTamperBlock(
             context = ForegroundContext(
                 packageName = "com.google.android.packageinstaller",
@@ -226,6 +248,65 @@ class PasswordTamperPolicyTest {
                 emptyList(),
                 nowMs,
             ),
+        )
+    }
+
+    @Test
+    fun allowsGeneralAccessibilityScreensButBlocksOnlyFocryptDetailPage() {
+        val config = lockedConfig()
+
+        fun eval(cls: String, title: String?, texts: List<String>) = policy.evaluateTamperBlock(
+            ForegroundContext(
+                packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+                className = cls,
+                windowTitle = title,
+                visibleTexts = texts,
+            ),
+            config,
+            emptyList(),
+            nowMs,
+        )
+
+        // Top-level Accessibility page and installed-services list (Focrypt only listed among others)
+        assertNull(
+            eval(
+                "com.android.settings.Settings\$AccessibilitySettingsActivity",
+                "Accessibility",
+                listOf("Accessibility", "Installed apps", "Screen reader", "Visibility enhancements"),
+            ),
+        )
+        assertNull(
+            eval(
+                "com.android.settings.SubSettings",
+                "Installed apps",
+                listOf("Installed apps", "Focrypt App Blocker", "Off", "MacroDroid", "On", "Grammarly"),
+            ),
+        )
+        // Another app's accessibility detail page stays accessible
+        assertNull(
+            eval(
+                "com.android.settings.SubSettings",
+                "MacroDroid",
+                listOf("MacroDroid", "Use MacroDroid", "Shortcut"),
+            ),
+        )
+
+        // Focrypt's own detail page is blocked (by title or by its toggle label)
+        assertEquals(
+            TamperBlockReason.ACCESSIBILITY_SETTINGS,
+            eval(
+                "com.android.settings.SubSettings",
+                "Focrypt App Blocker",
+                listOf("Focrypt App Blocker", "On"),
+            )?.tamperReason,
+        )
+        assertEquals(
+            TamperBlockReason.ACCESSIBILITY_SETTINGS,
+            eval(
+                "com.android.settings.SubSettings",
+                null,
+                listOf("Use Focrypt App Blocker", "Shortcut"),
+            )?.tamperReason,
         )
     }
 

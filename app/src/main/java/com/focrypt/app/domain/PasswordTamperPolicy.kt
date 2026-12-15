@@ -172,13 +172,13 @@ class PasswordTamperPolicy(
                 return TamperBlockReason.APP_INFO_SELF
             }
 
-            if ("accessibility" in clsLower ||
-                selfAppLower in titleLower ||
-                "accessibility" in combinedText ||
-                "turn off" in combinedText ||
-                "shortcut" in combinedText ||
-                "installed apps" in combinedText
-            ) {
+            // Block only Focrypt's own accessibility detail page, never the general Accessibility
+            // screens or the installed-services list that merely mention Focrypt among other apps.
+            val onSelfDetailPage = selfAppLower in titleLower ||
+                "use $selfAppLower" in combinedText ||
+                "turn off $selfAppLower" in combinedText ||
+                "stop $selfAppLower" in combinedText
+            if (onSelfDetailPage) {
                 return TamperBlockReason.ACCESSIBILITY_SETTINGS
             }
         }
