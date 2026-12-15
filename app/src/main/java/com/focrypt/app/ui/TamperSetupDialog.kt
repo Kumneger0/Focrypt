@@ -29,6 +29,7 @@ class TamperSetupDialog : DialogFragment() {
     private lateinit var checkBlockDateTime: CheckBox
     private lateinit var checkBlockLanguage: CheckBox
     private lateinit var checkBlockAppStores: CheckBox
+    private lateinit var btnSaveRef: Button
 
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
         val view = layoutInflater.inflate(R.layout.dialog_tamper_setup, null)
@@ -47,6 +48,11 @@ class TamperSetupDialog : DialogFragment() {
 
         val btnCancel: Button = view.findViewById(R.id.btnSetupCancel)
         val btnSave: Button = view.findViewById(R.id.btnSetupSave)
+        btnSaveRef = btnSave
+
+        checkBlockDevOptions.setOnCheckedChangeListener { _, _ ->
+            refreshSystemStatus()
+        }
 
         btnActivateAdmin.setOnClickListener {
             runCatching {
@@ -67,6 +73,12 @@ class TamperSetupDialog : DialogFragment() {
             val confirm = editPasscodeConfirm.text.toString()
 
             when {
+                checkBlockDevOptions.isChecked &&
+                    SystemSecurityStatusHelper.isUsbDebuggingEnabled(requireContext()) -> {
+                    setupPasscodeError.setText(R.string.tamper_err_usb_debugging_on)
+                    setupPasscodeError.visibility = View.VISIBLE
+                }
+
                 passcode.length < PasscodeHasher.MIN_PASSCODE_LENGTH -> {
                     setupPasscodeError.setText(R.string.tamper_err_short)
                     setupPasscodeError.visibility = View.VISIBLE
@@ -123,8 +135,49 @@ class TamperSetupDialog : DialogFragment() {
         }
 
         val usbDebuggingOn = SystemSecurityStatusHelper.isUsbDebuggingEnabled(ctx)
-        setupUsbWarning.visibility = if (usbDebuggingOn) View.VISIBLE else View.GONE
-        btnSetupOpenDevOptions.visibility = if (usbDebuggingOn) View.VISIBLE else View.GONE
+        val blockDevChecked = ::checkBlockDevOptions.isInitialized && checkBlockDevOptions.isChecked
+        when {
+            usbDebuggingOn && blockDevChecked -> {
+                setupUsbWarning.setText(R.string.tamper_usb_must_disable)
+                setupUsbWarning.setTextColor(ContextCompat.getColor(ctx, R.color.danger_text))
+                setupUsbWarning.visibility = View.VISIBLE
+                btnSetupOpenDevOptions.visibility = View.VISIBLE
+                if (::btnSaveRef.isInitialized) {
+                    btnSaveRef.isEnabled = false
+                    btnSaveRef.alpha = 0.5f
+                }
+            }
+
+            usbDebuggingOn && !blockDevChecked -> {
+                setupUsbWarning.setText(R.string.tamper_usb_allowed_dev_mode)
+                setupUsbWarning.setTextColor(ContextCompat.getColor(ctx, R.color.status_setup_text))
+                setupUsbWarning.visibility = View.VISIBLE
+                btnSetupOpenDevOptions.visibility = View.VISIBLE
+                if (::btnSaveRef.isInitialized) {
+                    btnSaveRef.isEnabled = true
+                    btnSaveRef.alpha = 1f
+                }
+                if (::setupPasscodeError.isInitialized &&
+                    setupPasscodeError.text == getString(R.string.tamper_err_usb_debugging_on)
+                ) {
+                    setupPasscodeError.visibility = View.GONE
+                }
+            }
+
+            else -> {
+                setupUsbWarning.visibility = View.GONE
+                btnSetupOpenDevOptions.visibility = View.GONE
+                if (::btnSaveRef.isInitialized) {
+                    btnSaveRef.isEnabled = true
+                    btnSaveRef.alpha = 1f
+                }
+                if (::setupPasscodeError.isInitialized &&
+                    setupPasscodeError.text == getString(R.string.tamper_err_usb_debugging_on)
+                ) {
+                    setupPasscodeError.visibility = View.GONE
+                }
+            }
+        }
     }
 
     companion object {

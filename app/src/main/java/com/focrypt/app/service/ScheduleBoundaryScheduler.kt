@@ -27,6 +27,7 @@ object ScheduleBoundaryScheduler {
             schedules = config.schedules,
             quickLock = config.quickLock,
             now = now,
+            breakStates = config.breakStates,
         )
         if (nextStart == null) {
             alarmManager.cancel(pendingIntent)

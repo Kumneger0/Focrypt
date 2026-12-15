@@ -9,10 +9,6 @@ class WatchdogReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         val app = context.applicationContext as? FocryptApp ?: return
         ServiceWatchdog.checkAndNotify(app)
-        ScheduleBoundaryScheduler.scheduleNext(
-            context = app,
-            config = app.configRepository.getConfig(),
-            scheduleEvaluator = app.scheduleEvaluator,
-        )
+        app.syncRuntimeEnforcement()
     }
 }

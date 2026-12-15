@@ -239,6 +239,9 @@ class AppBlockerAccessibilityService : AccessibilityService() {
             is BlockDecision.Blocked -> {
                 cancelScheduledBreakRecheck()
                 cancelScheduledUsageRecheck()
+                if (decision.source == BlockSource.USAGE_LIMIT) {
+                    app.syncRuntimeEnforcement(config, now)
+                }
                 launchBlockedScreen(decision)
             }
         }
@@ -427,19 +430,14 @@ class AppBlockerAccessibilityService : AccessibilityService() {
             schedules = config.schedules,
             quickLock = config.quickLock,
             now = now,
+            breakStates = config.breakStates,
         ) ?: return
         val delayMs = nextTransition.toInstant().toEpochMilli() - now.toInstant().toEpochMilli()
         if (delayMs in 0L..MAX_IN_PROCESS_BOUNDARY_DELAY_MS) {
             val runnable = Runnable {
                 scheduledBoundaryRecheck = null
                 val latest = app.configRepository.getConfig()
-                DndController.sync(
-                    context = this,
-                    config = latest,
-                    scheduleEvaluator = app.scheduleEvaluator,
-                    breakEvaluator = app.breakEvaluator,
-                )
-                FocryptNotificationListenerService.syncNow()
+                app.syncRuntimeEnforcement(latest)
                 scheduleBoundaryTracking(latest)
                 recheckCurrentForeground(resetDebounce = true)
             }

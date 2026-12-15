@@ -7,6 +7,7 @@ import android.content.pm.ResolveInfo
 import android.graphics.drawable.Drawable
 import android.os.Build
 import android.telecom.TelecomManager
+import android.view.inputmethod.InputMethodManager
 import java.util.concurrent.ConcurrentHashMap
 
 data class InstalledApp(
@@ -50,6 +51,39 @@ object InstalledAppsRepository {
         return byPackage.values.sortedWith(
             compareBy(String.CASE_INSENSITIVE_ORDER) { it.label },
         )
+    }
+
+    fun loadLaunchablePackageNames(context: Context): Set<String> {
+        val pm = context.packageManager
+        val selfPkg = context.packageName
+        val launcherPkgs = getDefaultLauncherPackages(context)
+        val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val resolveInfos = queryActivities(pm, launcherIntent)
+        val packages = LinkedHashSet<String>()
+        for (info in resolveInfos) {
+            val pkg = info.activityInfo?.packageName ?: continue
+            if (pkg == selfPkg || pkg in launcherPkgs) continue
+            packages.add(pkg)
+        }
+        return packages
+    }
+
+    fun getSystemExemptPackages(context: Context): Set<String> {
+        val exempt = LinkedHashSet<String>()
+        exempt.add("com.android.systemui")
+        exempt.add("android")
+        exempt.addAll(getDefaultLauncherPackages(context))
+        exempt.addAll(getDialerAndEmergencyPackages(context))
+        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        if (imm != null) {
+            for (ime in imm.inputMethodList) {
+                val imePkg = ime.packageName
+                if (!imePkg.isNullOrBlank()) {
+                    exempt.add(imePkg)
+                }
+            }
+        }
+        return exempt
     }
 
     fun getDefaultLauncherPackages(context: Context): Set<String> {

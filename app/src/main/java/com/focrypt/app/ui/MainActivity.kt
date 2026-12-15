@@ -398,6 +398,7 @@ class MainActivity : AppCompatActivity() {
         )
 
         val showUsbBanner = config.tamperConfig.isConfigured() &&
+            config.tamperConfig.blockDeveloperOptions &&
             SystemSecurityStatusHelper.isUsbDebuggingEnabled(this)
         homeUsbWarningBanner.visibility = if (showUsbBanner) View.VISIBLE else View.GONE
 

@@ -121,14 +121,15 @@ class ScheduleEvaluator {
     }
 
     /**
-     * Returns the earliest future start, end, or Quick Lock expiration instant across [schedules]
-     * and [quickLock] strictly after [now]. Used to wake alarms for both enforcement start and
-     * end transitions (DND / active guard cleanup).
+     * Returns the earliest future start, end, break expiry, or Quick Lock expiration instant across
+     * [schedules], [quickLock], and [breakStates] strictly after [now]. Used to wake alarms for
+     * enforcement start and end transitions (Device Owner suspension / DND / active guard cleanup).
      */
     fun nextTransitionInstant(
         schedules: List<BlockSchedule>,
         quickLock: QuickLockSession?,
         now: ZonedDateTime,
+        breakStates: Map<String, ScheduleBreakState> = emptyMap(),
     ): ZonedDateTime? {
         var earliest: ZonedDateTime? = null
         fun consider(candidate: ZonedDateTime?) {
@@ -139,6 +140,7 @@ class ScheduleEvaluator {
         }
 
         val baseDate = now.toLocalDate()
+        val nowMs = now.toInstant().toEpochMilli()
         for (schedule in schedules) {
             if (!schedule.enabled || schedule.daysOfWeek.isEmpty() || !schedule.hasBlockingEffect) {
                 continue
@@ -157,9 +159,19 @@ class ScheduleEvaluator {
                     break
                 }
             }
+
+            val breakUntilMs = breakStates[schedule.id]?.activeBreakUntilEpochMs ?: 0L
+            if (breakUntilMs > nowMs) {
+                consider(
+                    ZonedDateTime.ofInstant(
+                        java.time.Instant.ofEpochMilli(breakUntilMs),
+                        now.zone,
+                    ),
+                )
+            }
         }
 
-        if (quickLock != null && quickLock.isActive(now.toInstant().toEpochMilli())) {
+        if (quickLock != null && quickLock.isActive(nowMs)) {
             val qlEnd = ZonedDateTime.ofInstant(
                 java.time.Instant.ofEpochMilli(quickLock.endsAtEpochMs),
                 now.zone,

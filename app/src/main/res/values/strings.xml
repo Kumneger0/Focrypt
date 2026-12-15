@@ -217,6 +217,8 @@
     <string name="tamper_status_locked_owner">Active (Device Owner) — OS-level uninstall, Safe Boot, and protected policies are locked. Changes require your passcode.</string>
     <string name="tamper_usb_warning_unlocked">Warning: USB Debugging is ON. Turn it off in Developer options before locking so ADB cannot bypass Focrypt.</string>
     <string name="tamper_usb_warning_locked">Warning: USB Debugging is currently ON. Disable Tamper Protection temporarily to turn off USB Debugging in Developer options for stronger protection.</string>
+    <string name="tamper_usb_must_disable">USB Debugging is ON. Turn it off in Developer options before locking, or uncheck "Block Developer options &amp; USB debugging" below.</string>
+    <string name="tamper_usb_allowed_dev_mode">USB Debugging is ON (allowed while Developer options blocking is unchecked). For OS-level uninstall lock with ADB on, enable Device Owner mode.</string>
     <string name="tamper_battery_hint">Tip: Set Focrypt battery usage to Unrestricted so the OS does not unbind Accessibility in the background.</string>
     <string name="btn_enable_tamper">Enable Tamper Protection</string>
     <string name="btn_clear_device_owner">Clear Device Owner</string>
@@ -236,6 +238,7 @@
     <string name="tamper_opt_app_stores">Block Play Store, Galaxy Store &amp; APK installs</string>
     <string name="tamper_err_short">Passcode must be at least 4 characters.</string>
     <string name="tamper_err_mismatch">Passcodes do not match.</string>
+    <string name="tamper_err_usb_debugging_on">Turn off USB Debugging first, or uncheck "Block Developer options &amp; USB debugging".</string>
     <string name="btn_enable_and_lock">Enable &amp; Lock</string>
 
     <string name="tamper_verify_title">Enter Passcode</string>

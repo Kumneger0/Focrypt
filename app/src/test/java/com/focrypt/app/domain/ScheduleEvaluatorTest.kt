@@ -368,6 +368,18 @@ class ScheduleEvaluatorTest {
             qlEnds,
             evaluator.nextTransitionInstant(listOf(work), ql, activeNow),
         )
+
+        val breakEnds = activeNow.plusMinutes(10)
+        val breakStates = mapOf(
+            "work" to ScheduleBreakState(
+                activeBreakUntilEpochMs = breakEnds.toInstant().toEpochMilli(),
+                lastBreakEndedAtEpochMs = breakEnds.toInstant().toEpochMilli(),
+            ),
+        )
+        assertEquals(
+            breakEnds,
+            evaluator.nextTransitionInstant(listOf(work), ql, activeNow, breakStates),
+        )
     }
 
     private fun atUtc(year: Int, month: Int, day: Int, hour: Int, minute: Int): ZonedDateTime {

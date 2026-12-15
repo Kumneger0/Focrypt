@@ -747,7 +747,7 @@ class SettingsActivity : AppCompatActivity() {
         }
         btnClearDeviceOwner.visibility = if (deviceOwnerActive) View.VISIBLE else View.GONE
 
-        if (usbDebugOn) {
+        if (usbDebugOn && (!isLocked || tamper.blockDeveloperOptions)) {
             tamperUsbWarning.visibility = View.VISIBLE
             tamperUsbWarning.setText(
                 if (isLocked) R.string.tamper_usb_warning_locked

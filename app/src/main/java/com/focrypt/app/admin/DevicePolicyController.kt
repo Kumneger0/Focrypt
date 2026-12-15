@@ -6,9 +6,20 @@ import android.content.Context
 import android.content.Intent
 import android.os.UserManager
 import com.focrypt.app.R
+import com.focrypt.app.data.InstalledAppsRepository
+import com.focrypt.app.domain.AppSuspensionPlanner
+import com.focrypt.app.domain.BlockerConfig
+import com.focrypt.app.domain.BreakEvaluator
+import com.focrypt.app.domain.PackageUsageToday
+import com.focrypt.app.domain.ScheduleEvaluator
 import com.focrypt.app.domain.TamperConfig
+import com.focrypt.app.domain.UsageLimitEvaluator
+import java.time.ZonedDateTime
 
 object DevicePolicyController {
+
+    private const val PREFS_NAME = "focrypt_device_owner"
+    private const val KEY_SUSPENDED_PACKAGES = "suspended_packages"
 
     fun adminComponent(context: Context): ComponentName {
         return ComponentName(context, FocryptDeviceAdminReceiver::class.java)
@@ -79,6 +90,92 @@ object DevicePolicyController {
         }
     }
 
+    fun syncDeviceOwnerAppSuspensions(
+        context: Context,
+        config: BlockerConfig,
+        scheduleEvaluator: ScheduleEvaluator,
+        breakEvaluator: BreakEvaluator,
+        usageLimitEvaluator: UsageLimitEvaluator,
+        usageByPackage: Map<String, PackageUsageToday> = emptyMap(),
+        now: ZonedDateTime = ZonedDateTime.now(),
+    ) {
+        val appContext = context.applicationContext
+        val dpm = appContext.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
+            ?: return
+        if (!dpm.isDeviceOwnerApp(appContext.packageName)) return
+
+        val admin = adminComponent(appContext)
+        val candidates = if (
+            AppSuspensionPlanner.needsLaunchablePackagesList(
+                config = config,
+                now = now,
+                scheduleEvaluator = scheduleEvaluator,
+                breakEvaluator = breakEvaluator,
+            )
+        ) {
+            InstalledAppsRepository.loadLaunchablePackageNames(appContext)
+        } else {
+            emptySet()
+        }
+        val exempt = InstalledAppsRepository.getSystemExemptPackages(appContext)
+        val desired = AppSuspensionPlanner.computePackagesToSuspend(
+            config = config,
+            now = now,
+            candidateLaunchablePackages = candidates,
+            exemptPackages = exempt,
+            selfPackageName = appContext.packageName,
+            scheduleEvaluator = scheduleEvaluator,
+            breakEvaluator = breakEvaluator,
+            usageLimitEvaluator = usageLimitEvaluator,
+            usageByPackage = usageByPackage,
+        )
+
+        val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val previouslySuspended = prefs.getStringSet(KEY_SUSPENDED_PACKAGES, emptySet())
+            ?.toSet()
+            .orEmpty()
+
+        val toUnsuspend = previouslySuspended - desired
+        if (toUnsuspend.isNotEmpty()) {
+            runCatching {
+                dpm.setPackagesSuspended(admin, toUnsuspend.toTypedArray(), false)
+            }
+        }
+
+        val failedToSuspend = if (desired.isNotEmpty()) {
+            runCatching {
+                dpm.setPackagesSuspended(admin, desired.toTypedArray(), true)
+                    .orEmpty()
+                    .toSet()
+            }.getOrElse { desired }
+        } else {
+            emptySet()
+        }
+
+        val activeSuspended = (desired - failedToSuspend).toSet()
+        prefs.edit().putStringSet(KEY_SUSPENDED_PACKAGES, activeSuspended).apply()
+    }
+
+    fun unsuspendAllManagedPackages(context: Context) {
+        val appContext = context.applicationContext
+        val dpm = appContext.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
+            ?: return
+        val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val previouslySuspended = prefs.getStringSet(KEY_SUSPENDED_PACKAGES, emptySet())
+            ?.toSet()
+            .orEmpty()
+        if (dpm.isDeviceOwnerApp(appContext.packageName) && previouslySuspended.isNotEmpty()) {
+            runCatching {
+                dpm.setPackagesSuspended(
+                    adminComponent(appContext),
+                    previouslySuspended.toTypedArray(),
+                    false,
+                )
+            }
+        }
+        prefs.edit().remove(KEY_SUSPENDED_PACKAGES).apply()
+    }
+
     fun clearDeviceOwner(context: Context): Boolean {
         val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
             ?: return false
@@ -86,6 +183,7 @@ object DevicePolicyController {
 
         val admin = adminComponent(context)
         return try {
+            unsuspendAllManagedPackages(context)
             dpm.setUninstallBlocked(admin, context.packageName, false)
             dpm.clearUserRestriction(admin, UserManager.DISALLOW_SAFE_BOOT)
             dpm.clearUserRestriction(admin, UserManager.DISALLOW_DEBUGGING_FEATURES)
