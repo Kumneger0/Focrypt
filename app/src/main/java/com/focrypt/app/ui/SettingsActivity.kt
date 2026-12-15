@@ -2,8 +2,10 @@ package com.focrypt.app.ui
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.View
@@ -159,6 +161,17 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         accessibilityManager = getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
+
+        val versionName = runCatching {
+            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.getPackageInfo(packageName, 0)
+            }
+            info.versionName
+        }.getOrNull().orEmpty().ifBlank { "0.1.0" }
+        findViewById<TextView>(R.id.settingsFooter).text = getString(R.string.settings_footer, versionName)
     }
 
     override fun onStart() {

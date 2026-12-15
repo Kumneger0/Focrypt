@@ -1,0 +1,188 @@
+name: Release APK
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build & Publish Release APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install Android SDK 36 & Build Tools 36.0.0
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          yes | "${SDKMANAGER}" --licenses >/dev/null || true
+          "${SDKMANAGER}" "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Parse version from tag
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          VERSION_NAME="${TAG#v}"
+          if [[ "${VERSION_NAME}" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then
+            MAJOR="${BASH_REMATCH[1]}"
+            MINOR="${BASH_REMATCH[2]}"
+            PATCH="${BASH_REMATCH[3]}"
+            VERSION_CODE=$(( 10#${MAJOR} * 10000 + 10#${MINOR} * 100 + 10#${PATCH} ))
+            if [ "${VERSION_CODE}" -lt 1 ]; then
+              VERSION_CODE=1
+            fi
+          else
+            VERSION_CODE="${GITHUB_RUN_NUMBER}"
+          fi
+
+          IS_PRERELEASE="false"
+          if [[ "${TAG}" == *-* ]]; then
+            IS_PRERELEASE="true"
+          fi
+
+          {
+            echo "tag=${TAG}"
+            echo "version_name=${VERSION_NAME}"
+            echo "version_code=${VERSION_CODE}"
+            echo "is_prerelease=${IS_PRERELEASE}"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Prepare optional release keystore
+        id: signing
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PW: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS_VAL: ${{ secrets.KEY_ALIAS }}
+          KEY_PW: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          KEYSTORE_FILE="${RUNNER_TEMP}/release.jks"
+          if [ -n "${KEYSTORE_B64}" ] && [ -n "${KEYSTORE_PW}" ] && [ -n "${KEY_ALIAS_VAL}" ] && [ -n "${KEY_PW}" ]; then
+            printf '%s' "${KEYSTORE_B64}" | base64 -d > "${KEYSTORE_FILE}"
+            echo "keystore_path=${KEYSTORE_FILE}" >> "${GITHUB_OUTPUT}"
+            echo "signed_with_release_key=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "keystore_path=" >> "${GITHUB_OUTPUT}"
+            echo "signed_with_release_key=false" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Run unit tests
+        run: ./gradlew testDebugUnitTest --no-daemon
+
+      - name: Build release APK
+        env:
+          KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          ./gradlew assembleRelease --no-daemon \
+            -PversionName="${{ steps.version.outputs.version_name }}" \
+            -PversionCode="${{ steps.version.outputs.version_code }}"
+
+      - name: Package APK & generate release notes
+        shell: bash
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          SIGNED_WITH_RELEASE_KEY: ${{ steps.signing.outputs.signed_with_release_key }}
+        run: |
+          set -euo pipefail
+          DIST_DIR="${RUNNER_TEMP}/dist"
+          mkdir -p "${DIST_DIR}"
+
+          APK_SRC="app/build/outputs/apk/release/app-release.apk"
+          APK_NAME="focrypt-${TAG}.apk"
+          APK_OUT="${DIST_DIR}/${APK_NAME}"
+          cp "${APK_SRC}" "${APK_OUT}"
+
+          (cd "${DIST_DIR}" && sha256sum "${APK_NAME}" > "${APK_NAME}.sha256")
+          SHA256_HASH="$(awk '{print $1}' "${APK_OUT}.sha256")"
+          APK_BYTES="$(stat -c '%s' "${APK_OUT}")"
+          APK_KB=$(( (APK_BYTES + 1023) / 1024 ))
+
+          PREV_TAG="$(git tag --list 'v*' --sort=-v:refname | grep -Fxv "${TAG}" | head -n 1 || true)"
+          NOTES_FILE="${DIST_DIR}/release-notes.md"
+
+          {
+            echo "> [!WARNING]"
+            echo "> **Vibe-coded app alert:** Focrypt is built with AI-assisted development. Some features may not work as expected—use at your own risk, especially with Tamper Protection or Device Owner enabled."
+            echo ""
+            echo "## Focrypt ${TAG}"
+            echo ""
+            echo "- **Version:** \`${VERSION_NAME}\` (versionCode \`${VERSION_CODE}\`)"
+            echo "- **APK:** \`${APK_NAME}\` (${APK_BYTES} bytes, ~${APK_KB} KB)"
+            echo "- **SHA-256:** \`${SHA256_HASH}\`"
+            if [ "${SIGNED_WITH_RELEASE_KEY}" = "true" ]; then
+              echo "- **Signing:** Signed with repository release keystore"
+            else
+              echo "- **Signing:** Signed with runner debug key (configure \`KEYSTORE_BASE64\` secrets for persistent upgrade signatures)"
+            fi
+            echo ""
+            echo "## Changes"
+            echo ""
+            if [ -n "${PREV_TAG}" ]; then
+              git log "${PREV_TAG}..${TAG}" --no-merges --pretty=format:"- %s (%h)"
+              echo ""
+              echo ""
+              echo "**Full Changelog:** https://github.com/${GITHUB_REPOSITORY}/compare/${PREV_TAG}...${TAG}"
+            else
+              git log "${TAG}" --no-merges --pretty=format:"- %s (%h)"
+              echo ""
+            fi
+          } > "${NOTES_FILE}"
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
+          IS_PRERELEASE: ${{ steps.version.outputs.is_prerelease }}
+        run: |
+          set -euo pipefail
+          DIST_DIR="${RUNNER_TEMP}/dist"
+          APK_OUT="${DIST_DIR}/focrypt-${TAG}.apk"
+          SHA_OUT="${APK_OUT}.sha256"
+          NOTES_FILE="${DIST_DIR}/release-notes.md"
+
+          PRERELEASE_FLAG=""
+          if [ "${IS_PRERELEASE}" = "true" ]; then
+            PRERELEASE_FLAG="--prerelease"
+          fi
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" "${APK_OUT}" "${SHA_OUT}" --clobber
+            gh release edit "${TAG}" --title "Focrypt ${TAG}" --notes-file "${NOTES_FILE}" ${PRERELEASE_FLAG}
+          else
+            gh release create "${TAG}" "${APK_OUT}" "${SHA_OUT}" \
+              --title "Focrypt ${TAG}" \
+              --notes-file "${NOTES_FILE}" \
+              ${PRERELEASE_FLAG}
+          fi
+
+      - name: Clean up temporary keystore
+        if: always()
+        shell: bash
+        run: rm -f "${RUNNER_TEMP}/release.jks"

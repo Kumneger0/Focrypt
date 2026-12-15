@@ -56,7 +56,7 @@
     <string name="btn_restore_confirm">Restore</string>
     <string name="backup_restore_success">Restored %1$d schedule(s).</string>
     <string name="backup_restore_invalid">Invalid backup file — no changes were made.</string>
-    <string name="settings_footer">Focrypt v0.1.0 · Offline · Zero network permissions</string>
+    <string name="settings_footer">Focrypt v%1$s · Offline · Zero network permissions</string>
 
     <string name="picker_title">Select Apps</string>
     <string name="picker_done">Done</string>
