@@ -4,6 +4,7 @@
         <item name="colorPrimary">@color/accent_primary</item>
         <item name="colorPrimaryDark">@color/accent_primary_pressed</item>
         <item name="colorAccent">@color/accent_primary</item>
+        <item name="colorControlActivated">@color/accent_primary</item>
         <item name="android:windowBackground">@color/bg_screen</item>
         <item name="android:statusBarColor">@color/bg_screen</item>
         <item name="android:navigationBarColor">@color/bg_screen</item>
@@ -15,9 +16,9 @@
         <item name="android:textAllCaps">false</item>
         <item name="android:textSize">14sp</item>
         <item name="android:textStyle">bold</item>
-        <item name="android:minHeight">44dp</item>
-        <item name="android:paddingStart">16dp</item>
-        <item name="android:paddingEnd">16dp</item>
+        <item name="android:minHeight">46dp</item>
+        <item name="android:paddingStart">18dp</item>
+        <item name="android:paddingEnd">18dp</item>
     </style>
 
     <style name="Widget.Focrypt.Button.Secondary" parent="Widget.AppCompat.Button.Borderless">
@@ -25,9 +26,10 @@
         <item name="android:textColor">@color/text_primary</item>
         <item name="android:textAllCaps">false</item>
         <item name="android:textSize">13sp</item>
+        <item name="android:textStyle">bold</item>
         <item name="android:minHeight">42dp</item>
-        <item name="android:paddingStart">14dp</item>
-        <item name="android:paddingEnd">14dp</item>
+        <item name="android:paddingStart">16dp</item>
+        <item name="android:paddingEnd">16dp</item>
     </style>
 
     <style name="Widget.Focrypt.Button.Danger" parent="Widget.AppCompat.Button.Borderless">
@@ -35,9 +37,10 @@
         <item name="android:textColor">@color/danger_text</item>
         <item name="android:textAllCaps">false</item>
         <item name="android:textSize">13sp</item>
+        <item name="android:textStyle">bold</item>
         <item name="android:minHeight">42dp</item>
-        <item name="android:paddingStart">14dp</item>
-        <item name="android:paddingEnd">14dp</item>
+        <item name="android:paddingStart">16dp</item>
+        <item name="android:paddingEnd">16dp</item>
     </style>
 
     <style name="Widget.Focrypt.Button.PillPrimary" parent="Widget.AppCompat.Button.Borderless">
@@ -46,8 +49,8 @@
         <item name="android:textAllCaps">false</item>
         <item name="android:textSize">13sp</item>
         <item name="android:textStyle">bold</item>
-        <item name="android:minHeight">36dp</item>
-        <item name="android:paddingStart">16dp</item>
-        <item name="android:paddingEnd">16dp</item>
+        <item name="android:minHeight">38dp</item>
+        <item name="android:paddingStart">18dp</item>
+        <item name="android:paddingEnd">18dp</item>
     </style>
 </resources>

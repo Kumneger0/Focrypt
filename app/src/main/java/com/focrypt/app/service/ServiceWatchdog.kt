@@ -71,7 +71,7 @@ object ServiceWatchdog {
         )
 
         val notification = Notification.Builder(app, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_shield)
+            .setSmallIcon(R.drawable.ic_focrypt_mark)
             .setContentTitle(app.getString(R.string.watchdog_notif_title))
             .setContentText(app.getString(R.string.watchdog_notif_body))
             .setStyle(
