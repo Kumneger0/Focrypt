@@ -5,6 +5,12 @@
 
 Minimal, offline native Android app blocker built with Kotlin and XML Views (release APK ~848 KB, zero network permissions, zero polling).
 
+## Screenshots
+
+| Home | Schedule Editor | Block Screen | Settings & Tamper |
+| :---: | :---: | :---: | :---: |
+| <img src="docs/screenshots/home.png" width="200" alt="Focrypt home screen showing schedules and daily usage limits" /> | <img src="docs/screenshots/schedule-editor.png" width="200" alt="Schedule editor dialog with time window, days, apps, and websites" /> | <img src="docs/screenshots/blocked.png" width="200" alt="Block screen showing paused domain and scheduled break option" /> | <img src="docs/screenshots/settings.png" width="200" alt="Settings screen showing active Device Owner Tamper Protection and backup controls" /> |
+
 ## Features
 
 - **Per-schedule & multi-window blocking:** Same-day, overnight, and 24h schedules per app list, enforced across split-screen/pop-up windows and right when schedules start.
