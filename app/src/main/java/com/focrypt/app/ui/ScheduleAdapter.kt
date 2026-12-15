@@ -17,6 +17,7 @@ import com.focrypt.app.data.InstalledAppsRepository
 import com.focrypt.app.domain.BlockMode
 import com.focrypt.app.domain.BlockSchedule
 import com.focrypt.app.domain.BreakStatus
+import com.focrypt.app.domain.ScheduleLockState
 import com.focrypt.app.domain.formatMinutesCeil
 import java.time.DayOfWeek
 import java.time.format.TextStyle
@@ -32,15 +33,18 @@ class ScheduleAdapter(
     private var items: List<BlockSchedule> = emptyList()
     private var activeIds: Set<String> = emptySet()
     private var breakStatuses: Map<String, BreakStatus> = emptyMap()
+    private var lockStates: Map<String, ScheduleLockState> = emptyMap()
 
     fun submitList(
         schedules: List<BlockSchedule>,
         activeScheduleIds: Set<String>,
         scheduleBreakStatuses: Map<String, BreakStatus> = emptyMap(),
+        scheduleLockStates: Map<String, ScheduleLockState> = emptyMap(),
     ) {
         items = schedules
         activeIds = activeScheduleIds
         breakStatuses = scheduleBreakStatuses
+        lockStates = scheduleLockStates
         notifyDataSetChanged()
     }
 
@@ -54,7 +58,8 @@ class ScheduleAdapter(
         val item = items[position]
         val isActive = item.id in activeIds
         val breakStatus = breakStatuses[item.id] ?: BreakStatus.Disabled
-        holder.bind(item, isActive, breakStatus, onClick, onToggleEnabled, onStartBreak, onEndBreak)
+        val lockState = lockStates[item.id] ?: ScheduleLockState.Unlocked
+        holder.bind(item, isActive, breakStatus, lockState, onClick, onToggleEnabled, onStartBreak, onEndBreak)
     }
 
     override fun getItemCount(): Int = items.size
@@ -96,6 +101,7 @@ class ScheduleAdapter(
             schedule: BlockSchedule,
             isActive: Boolean,
             breakStatus: BreakStatus,
+            lockState: ScheduleLockState,
             onClick: (BlockSchedule) -> Unit,
             onToggleEnabled: (BlockSchedule, Boolean) -> Unit,
             onStartBreak: (BlockSchedule, Int) -> Unit,
@@ -105,7 +111,33 @@ class ScheduleAdapter(
             nameText.text = schedule.name.ifBlank {
                 ctx.getString(R.string.editor_default_name)
             }
-            activeBadge.visibility = if (isActive) View.VISIBLE else View.GONE
+            when {
+                isActive -> {
+                    activeBadge.visibility = View.VISIBLE
+                    activeBadge.setText(R.string.badge_active)
+                    activeBadge.setBackgroundResource(R.drawable.bg_badge_active)
+                    activeBadge.setTextColor(ContextCompat.getColor(ctx, R.color.status_active_text))
+                }
+
+                lockState is ScheduleLockState.StartingSoon -> {
+                    activeBadge.visibility = View.VISIBLE
+                    activeBadge.text = ctx.getString(
+                        R.string.badge_starts_soon_format,
+                        formatMinutesCeil(lockState.remainingMs),
+                    )
+                    val density = ctx.resources.displayMetrics.density
+                    activeBadge.background = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = 999f * density
+                        setColor(ContextCompat.getColor(ctx, R.color.status_setup_bg))
+                    }
+                    activeBadge.setTextColor(ContextCompat.getColor(ctx, R.color.status_setup_text))
+                }
+
+                else -> {
+                    activeBadge.visibility = View.GONE
+                }
+            }
             rangeText.text = schedule.formatRange()
             rangeText.setTextColor(
                 ContextCompat.getColor(

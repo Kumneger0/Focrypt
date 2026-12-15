@@ -46,7 +46,6 @@ class ConfigSerializerTest {
                 blockDateAndTime = false,
                 blockLanguageSettings = true,
                 blockAppStores = true,
-                allowTightenWithoutPasscode = true,
                 failedPasscodeAttempts = 3,
                 passcodeLockoutUntilEpochMs = 1_700_000_999_000L,
             ),
@@ -288,6 +287,7 @@ class ConfigSerializerTest {
                 "enabled": true,
                 "passcodeHash": "hashBase64==",
                 "passcodeSalt": "saltBase64==",
+                "allowTightenWithoutPasscode": false,
                 "temporaryUnlockUntilEpochMs": 9999999999999
               }
             }

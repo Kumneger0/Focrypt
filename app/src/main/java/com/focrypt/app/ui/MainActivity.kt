@@ -11,6 +11,7 @@ import android.widget.Button
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -22,6 +23,8 @@ import com.focrypt.app.domain.BlockMode
 import com.focrypt.app.domain.BlockSchedule
 import com.focrypt.app.domain.BlockerConfig
 import com.focrypt.app.domain.BreakStatus
+import com.focrypt.app.domain.ScheduleChangePolicy
+import com.focrypt.app.domain.ScheduleLockState
 import com.focrypt.app.domain.ScheduleTighteningChecker
 import com.focrypt.app.domain.formatMinutesCeil
 import com.focrypt.app.service.AccessibilityStatusHelper
@@ -95,40 +98,44 @@ class MainActivity : AppCompatActivity() {
 
         scheduleAdapter = ScheduleAdapter(
             onClick = { schedule ->
-                val config = (application as FocryptApp).configRepository.getConfig()
-                if (config.tamperConfig.isLocked() && config.tamperConfig.allowTightenWithoutPasscode) {
-                    openScheduleEditor(schedule, requirePasscodeOnWeaken = true)
-                    return@ScheduleAdapter
-                }
-                val payload = Bundle().apply { putString(EXTRA_SCHEDULE_ID, schedule.id) }
-                runWithPasscodeGuard(
-                    requestKey = REQ_EDIT_SCHEDULE,
-                    subtitleRes = R.string.tamper_verify_edit_schedule,
-                    payload = payload,
-                ) {
-                    openScheduleEditor(schedule)
-                }
+                openScheduleEditor(schedule)
             },
             onToggleEnabled = { schedule, enabled ->
                 val app = application as FocryptApp
                 val config = app.configRepository.getConfig()
-                if (ScheduleTighteningChecker.canToggleScheduleWithoutPasscode(config, enabled)) {
-                    app.configRepository.setScheduleEnabled(schedule.id, enabled)
-                    return@ScheduleAdapter
-                }
-                val payload = Bundle().apply {
-                    putString(EXTRA_SCHEDULE_ID, schedule.id)
-                    putBoolean(EXTRA_ENABLED, enabled)
-                }
-                val immediate = runWithPasscodeGuard(
-                    requestKey = REQ_TOGGLE_SCHEDULE,
-                    subtitleRes = R.string.tamper_verify_toggle_schedule,
-                    payload = payload,
-                ) {
-                    app.configRepository.setScheduleEnabled(schedule.id, enabled)
-                }
-                if (!immediate) {
-                    renderState()
+                val now = ZonedDateTime.now()
+                when (val policy = ScheduleTighteningChecker.evaluateTogglePolicy(
+                    config = config,
+                    schedule = schedule,
+                    targetEnabled = enabled,
+                    now = now,
+                    evaluator = app.scheduleEvaluator,
+                )) {
+                    ScheduleChangePolicy.Allowed -> {
+                        app.configRepository.setScheduleEnabled(schedule.id, enabled)
+                    }
+
+                    is ScheduleChangePolicy.BlockedByScheduleLock -> {
+                        renderState()
+                        showScheduleLockToast(policy.lockState)
+                    }
+
+                    ScheduleChangePolicy.RequiresPasscode -> {
+                        val payload = Bundle().apply {
+                            putString(EXTRA_SCHEDULE_ID, schedule.id)
+                            putBoolean(EXTRA_ENABLED, enabled)
+                        }
+                        val immediate = runWithPasscodeGuard(
+                            requestKey = REQ_TOGGLE_SCHEDULE,
+                            subtitleRes = R.string.tamper_verify_toggle_schedule,
+                            payload = payload,
+                        ) {
+                            app.configRepository.setScheduleEnabled(schedule.id, enabled)
+                        }
+                        if (!immediate) {
+                            renderState()
+                        }
+                    }
                 }
             },
             onStartBreak = { schedule, durationMinutes ->
@@ -173,17 +180,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnAddSchedule.setOnClickListener {
-            val config = (application as FocryptApp).configRepository.getConfig()
-            if (ScheduleTighteningChecker.canAddScheduleWithoutPasscode(config)) {
-                openScheduleEditor(null)
-                return@setOnClickListener
-            }
-            runWithPasscodeGuard(
-                requestKey = REQ_ADD_SCHEDULE,
-                subtitleRes = R.string.tamper_verify_add_schedule,
-            ) {
-                openScheduleEditor(null)
-            }
+            openScheduleEditor(null)
         }
 
         accessibilityManager = getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
@@ -208,35 +205,47 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun registerPasscodeResultListeners() {
-        supportFragmentManager.setFragmentResultListener(REQ_ADD_SCHEDULE, this) { _, _ ->
-            openScheduleEditor(null)
-        }
-        supportFragmentManager.setFragmentResultListener(REQ_EDIT_SCHEDULE, this) { _, result ->
-            val id = result.getString(EXTRA_SCHEDULE_ID) ?: return@setFragmentResultListener
-            val schedule = (application as FocryptApp).configRepository.getConfig()
-                .schedules
-                .firstOrNull { it.id == id }
-                ?: return@setFragmentResultListener
-            openScheduleEditor(schedule)
-        }
         supportFragmentManager.setFragmentResultListener(REQ_TOGGLE_SCHEDULE, this) { _, result ->
             val id = result.getString(EXTRA_SCHEDULE_ID) ?: return@setFragmentResultListener
             val enabled = result.getBoolean(EXTRA_ENABLED, true)
-            (application as FocryptApp).configRepository.setScheduleEnabled(id, enabled)
+            val app = application as FocryptApp
+            val schedule = app.configRepository.getConfig().schedules.firstOrNull { it.id == id }
+            if (schedule != null && !enabled) {
+                val lockState = ScheduleTighteningChecker.evaluateLockState(
+                    schedule = schedule,
+                    now = ZonedDateTime.now(),
+                    evaluator = app.scheduleEvaluator,
+                )
+                if (lockState.isLocked) {
+                    renderState()
+                    showScheduleLockToast(lockState)
+                    return@setFragmentResultListener
+                }
+            }
+            app.configRepository.setScheduleEnabled(id, enabled)
         }
         supportFragmentManager.setFragmentResultListener(REQ_STOP_QUICK_LOCK, this) { _, _ ->
             (application as FocryptApp).configRepository.stopQuickLock()
         }
     }
 
-    private fun openScheduleEditor(
-        schedule: BlockSchedule?,
-        requirePasscodeOnWeaken: Boolean = false,
-    ) {
+    private fun openScheduleEditor(schedule: BlockSchedule?) {
         if (supportFragmentManager.findFragmentByTag(ScheduleEditorDialog.TAG) == null) {
-            ScheduleEditorDialog.newInstance(schedule, requirePasscodeOnWeaken)
+            ScheduleEditorDialog.newInstance(schedule)
                 .show(supportFragmentManager, ScheduleEditorDialog.TAG)
         }
+    }
+
+    private fun showScheduleLockToast(lockState: ScheduleLockState) {
+        val message = when (lockState) {
+            ScheduleLockState.Active -> getString(R.string.schedule_lock_toggle_active)
+            is ScheduleLockState.StartingSoon -> getString(
+                R.string.schedule_lock_toggle_soon_format,
+                formatMinutesCeil(lockState.remainingMs),
+            )
+            ScheduleLockState.Unlocked -> return
+        }
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     }
 
     private fun runWithPasscodeGuard(
@@ -273,11 +282,17 @@ class MainActivity : AppCompatActivity() {
         val activeIds = activeSchedules.mapTo(HashSet()) { it.id }
 
         val breakStatuses = LinkedHashMap<String, BreakStatus>(config.schedules.size)
+        val lockStates = LinkedHashMap<String, ScheduleLockState>(config.schedules.size)
         for (schedule in config.schedules) {
             breakStatuses[schedule.id] = app.breakEvaluator.evaluateScheduleBreak(
                 schedule = schedule,
                 breakState = config.breakStates[schedule.id],
                 now = now,
+            )
+            lockStates[schedule.id] = ScheduleTighteningChecker.evaluateLockState(
+                schedule = schedule,
+                now = now,
+                evaluator = app.scheduleEvaluator,
             )
         }
 
@@ -310,7 +325,7 @@ class MainActivity : AppCompatActivity() {
         } else {
             schedulesEmptyCard.visibility = View.GONE
             schedulesRecyclerView.visibility = View.VISIBLE
-            scheduleAdapter.submitList(config.schedules, activeIds, breakStatuses)
+            scheduleAdapter.submitList(config.schedules, activeIds, breakStatuses, lockStates)
         }
     }
 
@@ -498,8 +513,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
-        private const val REQ_ADD_SCHEDULE = "req_add_schedule"
-        private const val REQ_EDIT_SCHEDULE = "req_edit_schedule"
         private const val REQ_TOGGLE_SCHEDULE = "req_toggle_schedule"
         private const val REQ_STOP_QUICK_LOCK = "req_stop_quick_lock"
 

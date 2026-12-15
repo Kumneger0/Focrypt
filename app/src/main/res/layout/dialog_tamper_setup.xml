@@ -138,15 +138,6 @@
             android:textColor="@color/text_primary"
             android:textSize="13sp" />
 
-        <CheckBox
-            android:id="@+id/checkAllowTightenOnly"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:checked="false"
-            android:text="@string/tamper_opt_tighten_only"
-            android:textColor="@color/text_primary"
-            android:textSize="13sp" />
-
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

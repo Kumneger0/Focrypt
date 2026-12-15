@@ -18,6 +18,16 @@
             android:textSize="18sp"
             android:textStyle="bold" />
 
+        <TextView
+            android:id="@+id/editorLockNoticeText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:padding="10dp"
+            android:textColor="@color/status_setup_text"
+            android:textSize="12sp"
+            android:visibility="gone" />
+
         <EditText
             android:id="@+id/editScheduleName"
             android:layout_width="match_parent"
@@ -255,6 +265,15 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:text="@string/editor_break_error"
+            android:textColor="@color/danger_text"
+            android:textSize="12sp"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/editorActionErrorText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
             android:textColor="@color/danger_text"
             android:textSize="12sp"
             android:visibility="gone" />

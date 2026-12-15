@@ -26,6 +26,9 @@ import com.focrypt.app.admin.SystemSecurityStatusHelper
 import com.focrypt.app.data.BackupParseResult
 import com.focrypt.app.data.ConfigSerializer
 import com.focrypt.app.domain.BlockerConfig
+import com.focrypt.app.domain.ScheduleLockState
+import com.focrypt.app.domain.ScheduleTighteningChecker
+import com.focrypt.app.domain.formatMinutesCeil
 import com.focrypt.app.service.AccessibilityStatusHelper
 import com.focrypt.app.service.ServiceWatchdog
 import java.io.ByteArrayOutputStream
@@ -345,6 +348,27 @@ class SettingsActivity : AppCompatActivity() {
                     .setMessage(getString(R.string.backup_restore_confirm_body, parsed.schedules.size))
                     .setNegativeButton(R.string.btn_cancel, null)
                     .setPositiveButton(R.string.btn_restore_confirm) { _, _ ->
+                        val app = application as FocryptApp
+                        val blockingLock = ScheduleTighteningChecker.findBlockingLockForRestore(
+                            currentSchedules = app.configRepository.getConfig().schedules,
+                            replacementSchedules = parsed.schedules,
+                            now = ZonedDateTime.now(),
+                            evaluator = app.scheduleEvaluator,
+                        )
+                        if (blockingLock != null) {
+                            val msg = when (val lockState = blockingLock.second) {
+                                ScheduleLockState.Active -> getString(R.string.backup_restore_blocked_active)
+                                is ScheduleLockState.StartingSoon -> getString(
+                                    R.string.backup_restore_blocked_soon_format,
+                                    formatMinutesCeil(lockState.remainingMs),
+                                )
+                                ScheduleLockState.Unlocked -> ""
+                            }
+                            if (msg.isNotEmpty()) {
+                                showBackupStatus(msg, isError = true)
+                            }
+                            return@setPositiveButton
+                        }
                         if (!preAuthorized && !isConfigurationEditable()) {
                             showPasscodeVerifyDialog(
                                 requestKey = REQ_RESTORE_BACKUP,
@@ -354,7 +378,7 @@ class SettingsActivity : AppCompatActivity() {
                             )
                             return@setPositiveButton
                         }
-                        (application as FocryptApp).configRepository.replaceSchedules(parsed.schedules)
+                        app.configRepository.replaceSchedules(parsed.schedules)
                         showBackupStatus(
                             text = getString(R.string.backup_restore_success, parsed.schedules.size),
                             isError = false,

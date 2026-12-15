@@ -54,7 +54,10 @@
     <string name="schedules_empty_title">No schedules yet</string>
     <string name="schedules_empty">Tap + New to create a schedule and pick which apps it blocks.</string>
     <string name="badge_active">Active</string>
+    <string name="badge_starts_soon_format">Starts in %1$s</string>
     <string name="badge_on_break">On break</string>
+    <string name="schedule_lock_toggle_active">Cannot disable an active schedule.</string>
+    <string name="schedule_lock_toggle_soon_format">Cannot disable — schedule starts in %1$s (locked within 30 min of start).</string>
 
     <string name="settings_title">Settings</string>
     <string name="settings_system_title">Protection &amp; Permissions</string>
@@ -81,6 +84,8 @@
     <string name="btn_restore_confirm">Restore</string>
     <string name="backup_restore_success">Restored %1$d schedule(s).</string>
     <string name="backup_restore_invalid">Invalid backup file — no changes were made.</string>
+    <string name="backup_restore_blocked_active">Cannot restore backup while a schedule is active.</string>
+    <string name="backup_restore_blocked_soon_format">Cannot restore backup — a schedule starts in %1$s (locked within 30 min of start).</string>
     <string name="settings_footer">Focrypt v%1$s · Offline · Zero network permissions</string>
 
     <string name="picker_title">Select Apps</string>
@@ -108,6 +113,10 @@
     <string name="editor_break_hint">Break can be at most 1/3 of the interval (e.g., max 10 min every 30 min).</string>
     <string name="editor_break_error">Enter break (1–180 min) and interval (3–1440 min).</string>
     <string name="editor_break_ratio_error_format">Break can be at most 1/3 of the interval (max %1$d min every %2$d min).</string>
+    <string name="editor_lock_notice_active">Schedule is active — you can only make it stricter (such as adding apps or extending hours) until it ends.</string>
+    <string name="editor_lock_notice_soon_format">Starts in %1$s — locked within 30 min of start. Only stricter changes are allowed until it ends.</string>
+    <string name="editor_lock_error_active">Cannot weaken or delete an active schedule. Only stricter changes are allowed.</string>
+    <string name="editor_lock_error_soon_format">Cannot weaken or delete within 30 min of start (%1$s left). Only stricter changes are allowed.</string>
     <string name="btn_save">Save</string>
     <string name="btn_cancel">Cancel</string>
     <string name="btn_delete">Delete</string>
@@ -133,7 +142,7 @@
 
     <string name="tamper_card_title">Tamper Protection</string>
     <string name="tamper_status_off">Off — Anyone can change schedules, apps, or uninstall Focrypt.</string>
-    <string name="tamper_status_locked">Active — Protected Settings &amp; uninstall are locked. Editing schedules or restoring backups requires your passcode.</string>
+    <string name="tamper_status_locked">Active — Protected Settings &amp; uninstall are locked. Weakening or deleting schedules and restoring backups require your passcode.</string>
     <string name="tamper_status_locked_owner">Active (Device Owner) — OS-level uninstall, Safe Boot, and protected policies are locked. Changes require your passcode.</string>
     <string name="tamper_usb_warning_unlocked">Warning: USB Debugging is ON. Turn it off in Developer options before locking so ADB cannot bypass Focrypt.</string>
     <string name="tamper_usb_warning_locked">Warning: USB Debugging is currently ON. Disable Tamper Protection temporarily to turn off USB Debugging in Developer options for stronger protection.</string>
@@ -154,15 +163,12 @@
     <string name="tamper_opt_date_time">Block Date &amp; time settings</string>
     <string name="tamper_opt_language">Block Language settings</string>
     <string name="tamper_opt_app_stores">Block Play Store, Galaxy Store &amp; APK installs</string>
-    <string name="tamper_opt_tighten_only">Allow tightening schedules without passcode</string>
     <string name="tamper_err_short">Passcode must be at least 4 characters.</string>
     <string name="tamper_err_mismatch">Passcodes do not match.</string>
     <string name="btn_enable_and_lock">Enable &amp; Lock</string>
 
     <string name="tamper_verify_title">Enter Passcode</string>
     <string name="tamper_verify_subtitle">Enter the Tamper Protection passcode to authorize this action.</string>
-    <string name="tamper_verify_add_schedule">Enter the passcode to create a new schedule.</string>
-    <string name="tamper_verify_edit_schedule">Enter the passcode to edit this schedule.</string>
     <string name="tamper_verify_toggle_schedule">Enter the passcode to change this schedule\'s state.</string>
     <string name="tamper_verify_restore_backup">Enter the passcode to restore schedules from a backup.</string>
     <string name="tamper_verify_disable">Enter the passcode to disable Tamper Protection.</string>

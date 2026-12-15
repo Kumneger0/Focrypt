@@ -45,7 +45,6 @@ object ConfigSerializer {
     private const val KEY_BLOCK_DATE_TIME = "blockDateAndTime"
     private const val KEY_BLOCK_LANGUAGE = "blockLanguageSettings"
     private const val KEY_BLOCK_APP_STORES = "blockAppStores"
-    private const val KEY_ALLOW_TIGHTEN_ONLY = "allowTightenWithoutPasscode"
     private const val KEY_FAILED_PASSCODE_ATTEMPTS = "failedPasscodeAttempts"
     private const val KEY_PASSCODE_LOCKOUT_UNTIL = "passcodeLockoutUntilEpochMs"
 
@@ -66,7 +65,6 @@ object ConfigSerializer {
         tamperObj.put(KEY_BLOCK_DATE_TIME, tamper.blockDateAndTime)
         tamperObj.put(KEY_BLOCK_LANGUAGE, tamper.blockLanguageSettings)
         tamperObj.put(KEY_BLOCK_APP_STORES, tamper.blockAppStores)
-        tamperObj.put(KEY_ALLOW_TIGHTEN_ONLY, tamper.allowTightenWithoutPasscode)
         tamperObj.put(KEY_FAILED_PASSCODE_ATTEMPTS, tamper.failedPasscodeAttempts)
         tamperObj.put(KEY_PASSCODE_LOCKOUT_UNTIL, tamper.passcodeLockoutUntilEpochMs)
         root.put(KEY_TAMPER, tamperObj)
@@ -222,7 +220,6 @@ object ConfigSerializer {
             blockDateAndTime = obj.optBoolean(KEY_BLOCK_DATE_TIME, true),
             blockLanguageSettings = obj.optBoolean(KEY_BLOCK_LANGUAGE, true),
             blockAppStores = obj.optBoolean(KEY_BLOCK_APP_STORES, false),
-            allowTightenWithoutPasscode = obj.optBoolean(KEY_ALLOW_TIGHTEN_ONLY, false),
             failedPasscodeAttempts = obj.optInt(KEY_FAILED_PASSCODE_ATTEMPTS, 0).coerceAtLeast(0),
             passcodeLockoutUntilEpochMs = obj.optLong(KEY_PASSCODE_LOCKOUT_UNTIL, 0L).coerceAtLeast(0L),
         )

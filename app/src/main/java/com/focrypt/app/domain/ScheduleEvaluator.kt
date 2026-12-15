@@ -77,36 +77,46 @@ class ScheduleEvaluator {
     }
 
     /**
+     * Returns the earliest future start instant for [schedule] strictly after [now],
+     * scanning up to 7 days ahead. Returns null if disabled or no days are selected.
+     */
+    fun nextStartInstant(schedule: BlockSchedule, now: ZonedDateTime): ZonedDateTime? {
+        if (!schedule.enabled || schedule.daysOfWeek.isEmpty()) {
+            return null
+        }
+        val baseDate = now.toLocalDate()
+        val startTime = LocalTime.of(
+            schedule.startMinuteOfDay / 60,
+            schedule.startMinuteOfDay % 60,
+        )
+        for (offset in 0L..7L) {
+            val candidateDate = baseDate.plusDays(offset)
+            if (candidateDate.dayOfWeek !in schedule.daysOfWeek) continue
+            val candidate = ZonedDateTime.of(candidateDate, startTime, now.zone)
+            if (candidate.isAfter(now)) {
+                return candidate
+            }
+        }
+        return null
+    }
+
+    /**
      * Returns the earliest future schedule-start instant across enabled schedules with apps,
      * scanning up to 7 days ahead from [now].
      */
     fun nextBoundaryInstant(schedules: List<BlockSchedule>, now: ZonedDateTime): ZonedDateTime? {
         if (schedules.isEmpty()) return null
-        val baseDate = now.toLocalDate()
         var earliest: ZonedDateTime? = null
 
         for (schedule in schedules) {
-            if (!schedule.enabled || schedule.daysOfWeek.isEmpty()) {
-                continue
-            }
             // In BLOCKLIST mode, empty package list means nothing to block — skip.
             // In ALLOWLIST mode, empty allowed list means block everything — still track.
             if (schedule.blockMode == BlockMode.BLOCKLIST && schedule.blockedPackages.isEmpty()) {
                 continue
             }
-            val startTime = LocalTime.of(
-                schedule.startMinuteOfDay / 60,
-                schedule.startMinuteOfDay % 60,
-            )
-            for (offset in 0L..7L) {
-                val candidateDate = baseDate.plusDays(offset)
-                if (candidateDate.dayOfWeek !in schedule.daysOfWeek) continue
-                val candidate = ZonedDateTime.of(candidateDate, startTime, now.zone)
-                if (!candidate.isAfter(now)) continue
-                if (earliest == null || candidate.toInstant().isBefore(earliest.toInstant())) {
-                    earliest = candidate
-                }
-                break
+            val candidate = nextStartInstant(schedule, now) ?: continue
+            if (earliest == null || candidate.toInstant().isBefore(earliest.toInstant())) {
+                earliest = candidate
             }
         }
         return earliest

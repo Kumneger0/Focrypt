@@ -8,7 +8,6 @@ data class TamperConfig(
     val blockDateAndTime: Boolean = true,
     val blockLanguageSettings: Boolean = true,
     val blockAppStores: Boolean = false,
-    val allowTightenWithoutPasscode: Boolean = false,
     val failedPasscodeAttempts: Int = 0,
     val passcodeLockoutUntilEpochMs: Long = 0L,
 ) {

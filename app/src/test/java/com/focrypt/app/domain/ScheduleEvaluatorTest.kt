@@ -2,6 +2,7 @@ package com.focrypt.app.domain
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.DayOfWeek
@@ -283,6 +284,60 @@ class ScheduleEvaluatorTest {
         assertEquals(
             atUtc(2026, 12, 21, 8, 0),
             evaluator.nextBoundaryInstant(listOf(onlyMonday), atUtc(2026, 12, 14, 9, 0)),
+        )
+    }
+
+    @Test
+    fun nextStartInstantFindsUpcomingStartOrNullWhenDisabledOrEmpty() {
+        val disabled = BlockSchedule(
+            id = "disabled",
+            name = "Disabled",
+            enabled = false,
+            daysOfWeek = setOf(DayOfWeek.TUESDAY),
+            startMinuteOfDay = 9 * 60,
+            endMinuteOfDay = 12 * 60,
+        )
+        assertNull(evaluator.nextStartInstant(disabled, atUtc(2026, 12, 15, 8, 0)))
+
+        val noDays = disabled.copy(enabled = true, daysOfWeek = emptySet())
+        assertNull(evaluator.nextStartInstant(noDays, atUtc(2026, 12, 15, 8, 0)))
+
+        val schedule = BlockSchedule(
+            id = "s1",
+            name = "Work",
+            enabled = true,
+            daysOfWeek = setOf(DayOfWeek.TUESDAY, DayOfWeek.THURSDAY),
+            startMinuteOfDay = 9 * 60,
+            endMinuteOfDay = 17 * 60,
+        )
+        // Before Tuesday 09:00 -> Tuesday 09:00
+        assertEquals(
+            atUtc(2026, 12, 15, 9, 0),
+            evaluator.nextStartInstant(schedule, atUtc(2026, 12, 15, 8, 30)),
+        )
+        // At or after Tuesday 09:00 -> Thursday 09:00
+        assertEquals(
+            atUtc(2026, 12, 17, 9, 0),
+            evaluator.nextStartInstant(schedule, atUtc(2026, 12, 15, 9, 0)),
+        )
+
+        val overnight = BlockSchedule(
+            id = "night",
+            name = "Night",
+            enabled = true,
+            daysOfWeek = setOf(DayOfWeek.TUESDAY),
+            startMinuteOfDay = 22 * 60,
+            endMinuteOfDay = 6 * 60,
+        )
+        // Tuesday 21:40 -> Tuesday 22:00
+        assertEquals(
+            atUtc(2026, 12, 15, 22, 0),
+            evaluator.nextStartInstant(overnight, atUtc(2026, 12, 15, 21, 40)),
+        )
+        // Tuesday 22:30 -> next Tuesday 22:00
+        assertEquals(
+            atUtc(2026, 12, 22, 22, 0),
+            evaluator.nextStartInstant(overnight, atUtc(2026, 12, 15, 22, 30)),
         )
     }
 

@@ -29,7 +29,6 @@ class TamperSetupDialog : DialogFragment() {
     private lateinit var checkBlockDateTime: CheckBox
     private lateinit var checkBlockLanguage: CheckBox
     private lateinit var checkBlockAppStores: CheckBox
-    private lateinit var checkAllowTightenOnly: CheckBox
 
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
         val view = layoutInflater.inflate(R.layout.dialog_tamper_setup, null)
@@ -45,7 +44,6 @@ class TamperSetupDialog : DialogFragment() {
         checkBlockDateTime = view.findViewById(R.id.checkBlockDateTime)
         checkBlockLanguage = view.findViewById(R.id.checkBlockLanguage)
         checkBlockAppStores = view.findViewById(R.id.checkBlockAppStores)
-        checkAllowTightenOnly = view.findViewById(R.id.checkAllowTightenOnly)
 
         val btnCancel: Button = view.findViewById(R.id.btnSetupCancel)
         val btnSave: Button = view.findViewById(R.id.btnSetupSave)
@@ -88,7 +86,6 @@ class TamperSetupDialog : DialogFragment() {
                         blockDateTime = checkBlockDateTime.isChecked,
                         blockLanguage = checkBlockLanguage.isChecked,
                         blockAppStores = checkBlockAppStores.isChecked,
-                        allowTightenWithoutPasscode = checkAllowTightenOnly.isChecked,
                     )
                     DevicePolicyController.syncDeviceOwnerRestrictions(
                         requireContext(),

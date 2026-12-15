@@ -154,7 +154,6 @@ class ConfigRepository(context: Context) {
         blockDateTime: Boolean,
         blockLanguage: Boolean,
         blockAppStores: Boolean = false,
-        allowTightenWithoutPasscode: Boolean = false,
     ): BlockerConfig {
         val hashed = PasscodeHasher.hash(passcode)
         return updateTamperConfig {
@@ -166,7 +165,6 @@ class ConfigRepository(context: Context) {
                 blockDateAndTime = blockDateTime,
                 blockLanguageSettings = blockLanguage,
                 blockAppStores = blockAppStores,
-                allowTightenWithoutPasscode = allowTightenWithoutPasscode,
             )
         }
     }
