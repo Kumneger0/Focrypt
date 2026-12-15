@@ -23,7 +23,11 @@ object ScheduleBoundaryScheduler {
         val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
         val pendingIntent = buildPendingIntent(appContext)
 
-        val nextStart = scheduleEvaluator.nextBoundaryInstant(config.schedules, now)
+        val nextStart = scheduleEvaluator.nextTransitionInstant(
+            schedules = config.schedules,
+            quickLock = config.quickLock,
+            now = now,
+        )
         if (nextStart == null) {
             alarmManager.cancel(pendingIntent)
             return

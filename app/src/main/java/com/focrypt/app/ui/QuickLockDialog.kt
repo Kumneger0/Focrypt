@@ -17,18 +17,21 @@ import com.focrypt.app.data.InstalledAppsRepository
 import com.focrypt.app.domain.BlockMode
 import com.focrypt.app.domain.QuickLockSession
 import com.focrypt.app.domain.ScheduleTighteningChecker
+import com.focrypt.app.domain.WebsiteMatcher
 import kotlin.math.ceil
 
 class QuickLockDialog : DialogFragment() {
 
     private var initialMinutesText: String = DEFAULT_MINUTES_TEXT
     private val selectedPackages = LinkedHashSet<String>()
+    private var initialWebsitesText: String = ""
     private var blockMode: BlockMode = BlockMode.BLOCKLIST
     private var isTighteningActive: Boolean = false
     private var initialRemainingMinutesOnOpen: Int = 0
 
     private lateinit var editQuickLockMinutes: EditText
     private lateinit var quickLockAppsSummary: TextView
+    private lateinit var editQuickLockWebsites: EditText
     private lateinit var quickLockErrorText: TextView
     private lateinit var checkAllowOnlyApps: CheckBox
 
@@ -57,6 +60,7 @@ class QuickLockDialog : DialogFragment() {
         if (savedInstanceState != null) {
             initialMinutesText = savedInstanceState.getString(STATE_MINUTES_TEXT, DEFAULT_MINUTES_TEXT)
             selectedPackages.addAll(savedInstanceState.getStringArrayList(STATE_PACKAGES).orEmpty())
+            initialWebsitesText = savedInstanceState.getString(STATE_WEBSITES, "")
             blockMode = BlockMode.valueOf(
                 savedInstanceState.getString(STATE_BLOCK_MODE, BlockMode.BLOCKLIST.name),
             )
@@ -70,6 +74,7 @@ class QuickLockDialog : DialogFragment() {
                 isTighteningActive = true
                 blockMode = activeSession.blockMode
                 selectedPackages.addAll(activeSession.blockedPackages)
+                initialWebsitesText = activeSession.blockedWebsites.joinToString(", ")
                 val remainingMin = ceil(activeSession.remainingMs(nowMs) / 60_000.0).toInt().coerceAtLeast(1)
                 initialRemainingMinutesOnOpen = remainingMin
                 initialMinutesText = remainingMin.toString()
@@ -86,6 +91,10 @@ class QuickLockDialog : DialogFragment() {
             if (::editQuickLockMinutes.isInitialized) editQuickLockMinutes.text.toString() else initialMinutesText,
         )
         outState.putStringArrayList(STATE_PACKAGES, ArrayList(selectedPackages))
+        outState.putString(
+            STATE_WEBSITES,
+            if (::editQuickLockWebsites.isInitialized) editQuickLockWebsites.text.toString() else initialWebsitesText,
+        )
         outState.putString(STATE_BLOCK_MODE, blockMode.name)
         outState.putBoolean(STATE_TIGHTENING_ACTIVE, isTighteningActive)
         outState.putInt(STATE_INITIAL_REMAINING_MINUTES, initialRemainingMinutesOnOpen)
@@ -98,6 +107,8 @@ class QuickLockDialog : DialogFragment() {
         val dialogSubtitle: TextView = view.findViewById(R.id.quickLockDialogSubtitle)
         editQuickLockMinutes = view.findViewById(R.id.editQuickLockMinutes)
         quickLockAppsSummary = view.findViewById(R.id.quickLockAppsSummary)
+        editQuickLockWebsites = view.findViewById(R.id.editQuickLockWebsites)
+        editQuickLockWebsites.setText(initialWebsitesText)
         checkAllowOnlyApps = view.findViewById(R.id.checkAllowOnlyApps)
         quickLockErrorText = view.findViewById(R.id.quickLockErrorText)
         val btnStart: Button = view.findViewById(R.id.btnQuickLockStart)
@@ -180,7 +191,8 @@ class QuickLockDialog : DialogFragment() {
                 quickLockErrorText.visibility = View.VISIBLE
                 return@setOnClickListener
             }
-            if (blockMode == BlockMode.BLOCKLIST && selectedPackages.isEmpty()) {
+            val parsedWebsites = WebsiteMatcher.parseEntries(editQuickLockWebsites.text.toString())
+            if (blockMode == BlockMode.BLOCKLIST && selectedPackages.isEmpty() && parsedWebsites.isEmpty()) {
                 quickLockErrorText.setText(R.string.quick_lock_error_apps)
                 quickLockErrorText.visibility = View.VISIBLE
                 return@setOnClickListener
@@ -201,6 +213,7 @@ class QuickLockDialog : DialogFragment() {
                         updatedPackages = selectedPackages,
                         updatedMode = blockMode,
                         updatedEndsAtEpochMs = targetEndsAt,
+                        updatedWebsites = parsedWebsites,
                     )
                 ) {
                     quickLockErrorText.setText(R.string.quick_lock_error_weaken)
@@ -208,13 +221,24 @@ class QuickLockDialog : DialogFragment() {
                     return@setOnClickListener
                 }
                 quickLockErrorText.visibility = View.GONE
-                app.configRepository.tightenQuickLock(selectedPackages, blockMode, targetEndsAt)
+                app.configRepository.tightenQuickLock(
+                    packages = selectedPackages,
+                    blockMode = blockMode,
+                    endsAtEpochMs = targetEndsAt,
+                    blockedWebsites = parsedWebsites,
+                )
                 dismiss()
                 return@setOnClickListener
             }
 
             quickLockErrorText.visibility = View.GONE
-            app.configRepository.startQuickLock(selectedPackages, blockMode, minutes, nowMs)
+            app.configRepository.startQuickLock(
+                blockedPackages = selectedPackages,
+                blockMode = blockMode,
+                durationMinutes = minutes,
+                nowEpochMs = nowMs,
+                blockedWebsites = parsedWebsites,
+            )
             dismiss()
         }
 
@@ -255,6 +279,7 @@ class QuickLockDialog : DialogFragment() {
         private const val ARG_INITIAL_PACKAGES = "arg_initial_packages"
         private const val STATE_MINUTES_TEXT = "state_minutes_text"
         private const val STATE_PACKAGES = "state_packages"
+        private const val STATE_WEBSITES = "state_websites"
         private const val STATE_BLOCK_MODE = "state_block_mode"
         private const val STATE_TIGHTENING_ACTIVE = "state_tightening_active"
         private const val STATE_INITIAL_REMAINING_MINUTES = "state_initial_remaining_minutes"

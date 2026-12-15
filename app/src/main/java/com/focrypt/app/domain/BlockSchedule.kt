@@ -17,6 +17,7 @@ data class BlockSchedule(
     val startMinuteOfDay: Int,
     val endMinuteOfDay: Int,
     val blockedPackages: Set<String> = emptySet(),
+    val blockedWebsites: Set<String> = emptySet(),
     val blockMode: BlockMode = BlockMode.BLOCKLIST,
     val breakDurationMinutes: Int = 0,
     val breakIntervalMinutes: Int = 0,
@@ -56,7 +57,9 @@ data class BlockSchedule(
         get() = breakDurationMinutes > 0 && breakIntervalMinutes > 0
 
     val hasBlockingEffect: Boolean
-        get() = blockMode == BlockMode.ALLOWLIST || blockedPackages.isNotEmpty()
+        get() = blockMode == BlockMode.ALLOWLIST ||
+            blockedPackages.isNotEmpty() ||
+            blockedWebsites.isNotEmpty()
 
     fun formatBreakRule(): String? {
         return if (hasBreaksEnabled) {

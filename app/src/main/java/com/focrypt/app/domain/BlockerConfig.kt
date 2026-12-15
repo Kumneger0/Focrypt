@@ -7,6 +7,9 @@ data class BlockerConfig(
     val quickLock: QuickLockSession? = null,
     val watchdogAlertsEnabled: Boolean = false,
     val preStartLockMinutes: Int = DEFAULT_PRE_START_LOCK_MINUTES,
+    val usageLimits: List<UsageLimitRule> = emptyList(),
+    val hideBlockedNotifications: Boolean = false,
+    val enableDndDuringLock: Boolean = false,
 ) {
     fun normalized(): BlockerConfig = copy(
         schedules = schedules.map { schedule ->
@@ -14,21 +17,39 @@ data class BlockerConfig(
                 blockedPackages = schedule.blockedPackages
                     .filterTo(LinkedHashSet()) { it.isNotBlank() }
                     .toSet(),
+                blockedWebsites = schedule.blockedWebsites
+                    .mapNotNullTo(LinkedHashSet()) { WebsiteMatcher.normalizeEntry(it) }
+                    .toSet(),
             )
         },
         breakStates = breakStates.toMap(),
         quickLock = quickLock?.let { session ->
-            val cleaned = session.blockedPackages
+            val cleanedPackages = session.blockedPackages
                 .filterTo(LinkedHashSet()) { it.isNotBlank() }
                 .toSet()
-            val emptyBlocklist = session.blockMode == BlockMode.BLOCKLIST && cleaned.isEmpty()
+            val cleanedWebsites = session.blockedWebsites
+                .mapNotNullTo(LinkedHashSet()) { WebsiteMatcher.normalizeEntry(it) }
+                .toSet()
+            val emptyBlocklist = session.blockMode == BlockMode.BLOCKLIST &&
+                cleanedPackages.isEmpty() &&
+                cleanedWebsites.isEmpty()
             if (emptyBlocklist || session.endsAtEpochMs <= 0L) {
                 null
             } else {
-                session.copy(blockedPackages = cleaned)
+                session.copy(
+                    blockedPackages = cleanedPackages,
+                    blockedWebsites = cleanedWebsites,
+                )
             }
         },
         preStartLockMinutes = preStartLockMinutes.coerceIn(0, MAX_PRE_START_LOCK_MINUTES),
+        usageLimits = usageLimits.map { rule ->
+            rule.copy(
+                targetPackages = rule.targetPackages
+                    .filterTo(LinkedHashSet()) { it.isNotBlank() }
+                    .toSet(),
+            )
+        },
     )
 
     companion object {

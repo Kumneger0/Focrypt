@@ -534,6 +534,82 @@ class ScheduleTighteningCheckerTest {
         )
     }
 
+    @Test
+    fun websitesAndUsageLimitsEnforceTighteningAndReachedLockRules() {
+        val siteBase = base.copy(blockedWebsites = setOf("youtube.com"))
+        assertTrue(
+            ScheduleTighteningChecker.isStrictTighteningEdit(
+                siteBase,
+                siteBase.copy(blockedWebsites = setOf("youtube.com", "reddit.com")),
+            ),
+        )
+        assertFalse(
+            ScheduleTighteningChecker.isStrictTighteningEdit(
+                siteBase,
+                siteBase.copy(blockedWebsites = emptySet()),
+            ),
+        )
+        assertEquals(
+            listOf(WeakeningReason.REMOVED_BLOCKED_WEBSITES),
+            ScheduleTighteningChecker.findWeakeningReasons(siteBase, siteBase.copy(blockedWebsites = emptySet())),
+        )
+
+        val rule = UsageLimitRule(
+            id = "u1",
+            name = "Cap",
+            enabled = true,
+            targetPackages = setOf("com.a"),
+            dailyTimeLimitMinutes = 30,
+            dailyOpenLimit = 5,
+        )
+        // Tightening: adding app, lowering time/opens
+        assertTrue(
+            ScheduleTighteningChecker.isStrictTighteningUsageRule(
+                rule,
+                rule.copy(targetPackages = setOf("com.a", "com.b"), dailyTimeLimitMinutes = 20, dailyOpenLimit = 3),
+            ),
+        )
+        // Weakening: raising time limit or removing app
+        assertFalse(
+            ScheduleTighteningChecker.isStrictTighteningUsageRule(
+                rule,
+                rule.copy(dailyTimeLimitMinutes = 45),
+            ),
+        )
+        assertFalse(
+            ScheduleTighteningChecker.isStrictTighteningUsageRule(
+                rule,
+                rule.copy(targetPackages = emptySet()),
+            ),
+        )
+        // Reached limit locks weakening/toggling/deleting even when tamper is off
+        assertTrue(
+            ScheduleTighteningChecker.evaluateUsageRuleTogglePolicy(unlockedConfig, rule, false, true)
+                is ScheduleChangePolicy.BlockedByScheduleLock,
+        )
+        assertTrue(
+            ScheduleTighteningChecker.evaluateUsageRuleEditPolicy(
+                unlockedConfig,
+                rule,
+                rule.copy(dailyTimeLimitMinutes = 45),
+                true,
+            ) is ScheduleChangePolicy.BlockedByScheduleLock,
+        )
+        assertEquals(
+            ScheduleChangePolicy.Allowed,
+            ScheduleTighteningChecker.evaluateUsageRuleEditPolicy(
+                lockedConfig,
+                rule,
+                rule.copy(dailyTimeLimitMinutes = 20),
+                true,
+            ),
+        )
+        assertTrue(
+            ScheduleTighteningChecker.evaluateUsageRuleDeletePolicy(unlockedConfig, true)
+                is ScheduleChangePolicy.BlockedByScheduleLock,
+        )
+    }
+
     private fun atUtc(year: Int, month: Int, day: Int, hour: Int, minute: Int): ZonedDateTime {
         return ZonedDateTime.of(year, month, day, hour, minute, 0, 0, utc)
     }

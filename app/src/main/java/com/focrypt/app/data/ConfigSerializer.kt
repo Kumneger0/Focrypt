@@ -6,12 +6,17 @@ import com.focrypt.app.domain.BlockerConfig
 import com.focrypt.app.domain.QuickLockSession
 import com.focrypt.app.domain.ScheduleBreakState
 import com.focrypt.app.domain.TamperConfig
+import com.focrypt.app.domain.UsageLimitRule
+import com.focrypt.app.domain.WebsiteMatcher
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.DayOfWeek
 
 sealed class BackupParseResult {
-    data class Success(val schedules: List<BlockSchedule>) : BackupParseResult()
+    data class Success(
+        val schedules: List<BlockSchedule>,
+        val usageLimits: List<UsageLimitRule> = emptyList(),
+    ) : BackupParseResult()
     data object Invalid : BackupParseResult()
 }
 
@@ -22,14 +27,22 @@ object ConfigSerializer {
     private const val KEY_SCHEMA_VERSION = "schemaVersion"
     private const val KEY_BACKUP_FORMAT = "backupFormat"
     private const val KEY_BLOCKED_PACKAGES = "blockedPackages"
+    private const val KEY_BLOCKED_WEBSITES = "blockedWebsites"
     private const val KEY_BLOCK_MODE = "blockMode"
     private const val KEY_SCHEDULES = "schedules"
+    private const val KEY_USAGE_LIMITS = "usageLimits"
     private const val KEY_TAMPER = "tamper"
     private const val KEY_BREAK_STATES = "breakStates"
     private const val KEY_QUICK_LOCK = "quickLock"
     private const val KEY_QUICK_LOCK_ENDS_AT = "endsAtEpochMs"
     private const val KEY_WATCHDOG_ALERTS_ENABLED = "watchdogAlertsEnabled"
     private const val KEY_PRE_START_LOCK_MINUTES = "preStartLockMinutes"
+    private const val KEY_HIDE_BLOCKED_NOTIFICATIONS = "hideBlockedNotifications"
+    private const val KEY_ENABLE_DND_DURING_LOCK = "enableDndDuringLock"
+
+    private const val KEY_TARGET_PACKAGES = "targetPackages"
+    private const val KEY_DAILY_TIME_LIMIT_MINUTES = "dailyTimeLimitMinutes"
+    private const val KEY_DAILY_OPEN_LIMIT = "dailyOpenLimit"
 
     private const val KEY_ID = "id"
     private const val KEY_NAME = "name"
@@ -57,6 +70,7 @@ object ConfigSerializer {
         val root = JSONObject()
         root.put(KEY_SCHEMA_VERSION, SCHEMA_VERSION)
         root.put(KEY_SCHEDULES, serializeSchedules(config.schedules))
+        root.put(KEY_USAGE_LIMITS, serializeUsageLimits(config.usageLimits))
 
         val tamperObj = JSONObject()
         val tamper = config.tamperConfig
@@ -84,7 +98,9 @@ object ConfigSerializer {
 
         val quickLock = config.quickLock
         if (quickLock != null && quickLock.endsAtEpochMs > 0L &&
-            (quickLock.blockMode == BlockMode.ALLOWLIST || quickLock.blockedPackages.isNotEmpty())
+            (quickLock.blockMode == BlockMode.ALLOWLIST ||
+                quickLock.blockedPackages.isNotEmpty() ||
+                quickLock.blockedWebsites.isNotEmpty())
         ) {
             val quickLockObj = JSONObject()
             val pkgsArray = JSONArray()
@@ -92,6 +108,11 @@ object ConfigSerializer {
                 if (pkg.isNotBlank()) pkgsArray.put(pkg)
             }
             quickLockObj.put(KEY_BLOCKED_PACKAGES, pkgsArray)
+            val sitesArray = JSONArray()
+            for (site in quickLock.blockedWebsites) {
+                if (site.isNotBlank()) sitesArray.put(site)
+            }
+            quickLockObj.put(KEY_BLOCKED_WEBSITES, sitesArray)
             quickLockObj.put(KEY_BLOCK_MODE, quickLock.blockMode.name)
             quickLockObj.put(KEY_QUICK_LOCK_ENDS_AT, quickLock.endsAtEpochMs)
             root.put(KEY_QUICK_LOCK, quickLockObj)
@@ -99,6 +120,8 @@ object ConfigSerializer {
 
         root.put(KEY_WATCHDOG_ALERTS_ENABLED, config.watchdogAlertsEnabled)
         root.put(KEY_PRE_START_LOCK_MINUTES, config.preStartLockMinutes)
+        root.put(KEY_HIDE_BLOCKED_NOTIFICATIONS, config.hideBlockedNotifications)
+        root.put(KEY_ENABLE_DND_DURING_LOCK, config.enableDndDuringLock)
 
         return root.toString()
     }
@@ -112,6 +135,7 @@ object ConfigSerializer {
         root.put(KEY_SCHEMA_VERSION, SCHEMA_VERSION)
         root.put(KEY_BACKUP_FORMAT, BACKUP_FORMAT_VALUE)
         root.put(KEY_SCHEDULES, serializeSchedules(config.schedules))
+        root.put(KEY_USAGE_LIMITS, serializeUsageLimits(config.usageLimits))
         return root.toString(2)
     }
 
@@ -129,7 +153,8 @@ object ConfigSerializer {
             if (schedulesArray.length() > 0 && schedules.isEmpty()) {
                 return BackupParseResult.Invalid
             }
-            BackupParseResult.Success(schedules.toList())
+            val usageLimits = parseUsageLimits(root.optJSONArray(KEY_USAGE_LIMITS))
+            BackupParseResult.Success(schedules.toList(), usageLimits)
         } catch (_: Exception) {
             BackupParseResult.Invalid
         }
@@ -151,6 +176,7 @@ object ConfigSerializer {
                 }
             }
 
+            val usageLimits = parseUsageLimits(root.optJSONArray(KEY_USAGE_LIMITS))
             val tamperConfig = parseTamperConfig(root.optJSONObject(KEY_TAMPER))
             val breakStates = parseBreakStates(root.optJSONObject(KEY_BREAK_STATES))
             val quickLock = parseQuickLock(root.optJSONObject(KEY_QUICK_LOCK))
@@ -159,6 +185,8 @@ object ConfigSerializer {
                 KEY_PRE_START_LOCK_MINUTES,
                 BlockerConfig.DEFAULT_PRE_START_LOCK_MINUTES,
             ).coerceIn(0, BlockerConfig.MAX_PRE_START_LOCK_MINUTES)
+            val hideBlockedNotifications = root.optBoolean(KEY_HIDE_BLOCKED_NOTIFICATIONS, false)
+            val enableDndDuringLock = root.optBoolean(KEY_ENABLE_DND_DURING_LOCK, false)
 
             BlockerConfig(
                 schedules = schedules.toList(),
@@ -167,6 +195,9 @@ object ConfigSerializer {
                 quickLock = quickLock,
                 watchdogAlertsEnabled = watchdogAlerts,
                 preStartLockMinutes = preStartLockMinutes,
+                usageLimits = usageLimits,
+                hideBlockedNotifications = hideBlockedNotifications,
+                enableDndDuringLock = enableDndDuringLock,
             )
         } catch (_: Exception) {
             BlockerConfig()
@@ -198,6 +229,13 @@ object ConfigSerializer {
                 }
             }
             obj.put(KEY_BLOCKED_PACKAGES, packagesArray)
+            val websitesArray = JSONArray()
+            for (site in schedule.blockedWebsites) {
+                if (site.isNotBlank()) {
+                    websitesArray.put(site)
+                }
+            }
+            obj.put(KEY_BLOCKED_WEBSITES, websitesArray)
             obj.put(KEY_BLOCK_MODE, schedule.blockMode.name)
 
             obj.put(KEY_BREAK_DURATION, schedule.breakDurationMinutes)
@@ -205,6 +243,53 @@ object ConfigSerializer {
             schedulesArray.put(obj)
         }
         return schedulesArray
+    }
+
+    private fun serializeUsageLimits(rules: List<UsageLimitRule>): JSONArray {
+        val array = JSONArray()
+        for (rule in rules) {
+            val obj = JSONObject()
+            obj.put(KEY_ID, rule.id)
+            obj.put(KEY_NAME, rule.name)
+            obj.put(KEY_ENABLED, rule.enabled)
+            val pkgsArray = JSONArray()
+            for (pkg in rule.targetPackages) {
+                if (pkg.isNotBlank()) pkgsArray.put(pkg)
+            }
+            obj.put(KEY_TARGET_PACKAGES, pkgsArray)
+            obj.put(KEY_DAILY_TIME_LIMIT_MINUTES, rule.dailyTimeLimitMinutes)
+            obj.put(KEY_DAILY_OPEN_LIMIT, rule.dailyOpenLimit)
+            array.put(obj)
+        }
+        return array
+    }
+
+    private fun parseUsageLimits(array: JSONArray?): List<UsageLimitRule> {
+        if (array == null) return emptyList()
+        val result = ArrayList<UsageLimitRule>(array.length())
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            val id = obj.optString(KEY_ID, "")
+            if (id.isBlank()) continue
+            val name = obj.optString(KEY_NAME, "")
+            val enabled = obj.optBoolean(KEY_ENABLED, true)
+            val targets = parseStringSet(obj.optJSONArray(KEY_TARGET_PACKAGES))
+            val timeMin = obj.optInt(KEY_DAILY_TIME_LIMIT_MINUTES, 0)
+                .coerceIn(0, UsageLimitRule.MAX_DAILY_TIME_MINUTES)
+            val openLimit = obj.optInt(KEY_DAILY_OPEN_LIMIT, 0)
+                .coerceIn(0, UsageLimitRule.MAX_DAILY_OPENS)
+            result.add(
+                UsageLimitRule(
+                    id = id,
+                    name = name,
+                    enabled = enabled,
+                    targetPackages = targets,
+                    dailyTimeLimitMinutes = timeMin,
+                    dailyOpenLimit = openLimit,
+                ),
+            )
+        }
+        return result.toList()
     }
 
     private fun parseStringSet(array: JSONArray?): Set<String> {
@@ -254,12 +339,16 @@ object ConfigSerializer {
     private fun parseQuickLock(obj: JSONObject?): QuickLockSession? {
         if (obj == null) return null
         val packages = parseStringSet(obj.optJSONArray(KEY_BLOCKED_PACKAGES))
+        val websites = parseStringSet(obj.optJSONArray(KEY_BLOCKED_WEBSITES))
+            .mapNotNullTo(LinkedHashSet()) { WebsiteMatcher.normalizeEntry(it) }
+            .toSet()
         val blockMode = BlockMode.valueOf(obj.optString(KEY_BLOCK_MODE, BlockMode.BLOCKLIST.name))
         val endsAt = obj.optLong(KEY_QUICK_LOCK_ENDS_AT, 0L).coerceAtLeast(0L)
-        if (blockMode == BlockMode.BLOCKLIST && packages.isEmpty()) return null
+        if (blockMode == BlockMode.BLOCKLIST && packages.isEmpty() && websites.isEmpty()) return null
         if (endsAt <= 0L) return null
         return QuickLockSession(
             blockedPackages = packages,
+            blockedWebsites = websites,
             blockMode = blockMode,
             endsAtEpochMs = endsAt,
         )
@@ -285,6 +374,9 @@ object ConfigSerializer {
         } else {
             legacyPackages
         }
+        val blockedWebsites = parseStringSet(obj.optJSONArray(KEY_BLOCKED_WEBSITES))
+            .mapNotNullTo(LinkedHashSet()) { WebsiteMatcher.normalizeEntry(it) }
+            .toSet()
 
         val blockMode = BlockMode.valueOf(obj.optString(KEY_BLOCK_MODE, BlockMode.BLOCKLIST.name))
 
@@ -314,6 +406,7 @@ object ConfigSerializer {
             startMinuteOfDay = startMinute,
             endMinuteOfDay = endMinute,
             blockedPackages = blockedPackages,
+            blockedWebsites = blockedWebsites,
             blockMode = blockMode,
             breakDurationMinutes = breakDuration,
             breakIntervalMinutes = breakInterval,

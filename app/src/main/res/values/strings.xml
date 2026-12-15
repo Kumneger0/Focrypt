@@ -4,7 +4,8 @@
     <string name="app_subtitle">Lightweight app blocker</string>
 
     <string name="accessibility_service_label">Focrypt App Blocker</string>
-    <string name="accessibility_service_description">Detects when a user-selected blocked app enters the foreground during an active schedule, or when protected Settings/uninstall screens are opened while Tamper Protection is locked. Focrypt does not transmit any data.</string>
+    <string name="accessibility_service_description">Detects when a user-selected blocked app or website enters the foreground during an active schedule, or when protected Settings/uninstall screens are opened while Tamper Protection is locked. Focrypt does not transmit any data.</string>
+    <string name="notification_listener_label">Focrypt Notification Filter</string>
 
     <string name="device_admin_label">Focrypt Tamper Protection</string>
     <string name="device_admin_explanation">Prevents direct uninstallation of Focrypt while Tamper Protection is active.</string>
@@ -49,8 +50,8 @@
     <string name="quick_lock_minutes_hint">Minutes (1–1440)</string>
     <string name="quick_lock_apps_label">Apps to lock</string>
     <string name="quick_lock_error_duration">Enter a duration between 1 and 1440 minutes.</string>
-    <string name="quick_lock_error_apps">Select at least one app to lock.</string>
-    <string name="quick_lock_error_weaken">Active Quick Focus Lock can only be made stricter (equal or longer time, and stricter apps).</string>
+    <string name="quick_lock_error_apps">Select at least one app or enter a website to lock.</string>
+    <string name="quick_lock_error_weaken">Active Quick Focus Lock can only be made stricter (equal or longer time, and stricter apps/websites).</string>
     <string name="btn_start_quick_lock_action">Start Lock</string>
     <string name="quick_lock_blocked_summary_format">Quick Focus Lock (%1$s left)</string>
     <string name="tamper_verify_stop_quick_lock">Enter the passcode to stop Quick Focus Lock early.</string>
@@ -58,6 +59,28 @@
     <string name="section_schedules">Schedules</string>
     <string name="schedules_empty_title">No schedules yet</string>
     <string name="schedules_empty">Tap + New to create a schedule and pick which apps it blocks.</string>
+
+    <string name="section_usage_limits">Daily Usage Limits</string>
+    <string name="btn_add_usage_limit">+ New Limit</string>
+    <string name="usage_limits_empty">Limit daily time or opens for specific apps (e.g. 30m/day on YouTube).</string>
+    <string name="home_usage_permission_strip">Usage Access is OFF — tap to grant so daily usage limits can track screen time.</string>
+    <string name="badge_limit_reached">Limit reached</string>
+    <string name="usage_limit_blocked_summary_format">Daily limit reached · %1$s</string>
+    <string name="usage_limit_new_title">New Usage Limit</string>
+    <string name="usage_limit_edit_title">Edit Usage Limit</string>
+    <string name="usage_limit_name_hint">Rule name (e.g. Social Media Cap)</string>
+    <string name="usage_limit_default_name">Daily Limit</string>
+    <string name="usage_limit_apps_label">Apps tracked by this limit</string>
+    <string name="usage_limit_time_label">Daily time (min)</string>
+    <string name="usage_limit_opens_label">Daily opens</string>
+    <string name="usage_limit_inputs_hint">Set at least one limit (leave 0 for unlimited).</string>
+    <string name="usage_limit_error_apps">Select at least one app to track.</string>
+    <string name="usage_limit_error_values">Enter a daily time (1–1440 min) and/or daily opens (1–500).</string>
+    <string name="usage_limit_lock_notice">Daily limit reached today — you can only make this rule stricter until midnight.</string>
+    <string name="usage_limit_lock_error">Cannot weaken or delete a rule after its daily limit is reached today.</string>
+    <string name="usage_limit_toggle_locked">Cannot disable after today\'s daily limit has been reached.</string>
+    <string name="tamper_verify_toggle_usage_limit">Enter the passcode to change this usage limit.</string>
+    <string name="tamper_verify_weaken_usage_limit">This change weakens or deletes a usage limit. Enter the passcode to confirm.</string>
     <string name="badge_active">Active</string>
     <string name="badge_starts_soon_format">Starts in %1$s</string>
     <string name="badge_on_break">On break</string>
@@ -70,8 +93,22 @@
     <string name="settings_battery_label">Battery Optimization</string>
     <string name="settings_battery_unrestricted">Unrestricted</string>
     <string name="settings_battery_optimized">Optimized (may sleep)</string>
+    <string name="settings_exact_alarm_label">Exact Schedule Alarms</string>
+    <string name="settings_exact_alarm_granted">Exact</string>
+    <string name="settings_exact_alarm_denied">Inexact</string>
+    <string name="btn_exact_alarm_settings">Allow Exact Alarms</string>
+    <string name="settings_usage_access_label">Usage Access (for Daily Limits)</string>
+    <string name="btn_usage_access_settings">Grant Usage Access</string>
+    <string name="settings_notif_access_label">Notification Access</string>
+    <string name="btn_notif_access_settings">Grant Notification Access</string>
+    <string name="settings_hide_notifs_label">Hide notifications from blocked apps</string>
+    <string name="settings_hide_notifs_hint">Automatically dismiss notifications from apps while they are blocked by a schedule, Quick Lock, or usage limit.</string>
+    <string name="settings_dnd_label">Do Not Disturb during active locks</string>
+    <string name="settings_dnd_hint">Turn on Priority DND while a schedule or Quick Lock is actively blocking, and restore when it ends.</string>
     <string name="settings_status_enabled">Enabled</string>
     <string name="settings_status_disabled">Disabled</string>
+    <string name="settings_status_granted">Granted</string>
+    <string name="settings_status_missing">Not granted</string>
     <string name="settings_watchdog_label">Service Stopped Alert</string>
     <string name="settings_watchdog_hint">Notify if Android stops Focrypt\'s Accessibility Service while protection is armed.</string>
     <string name="settings_lock_buffer_label">Pre-start schedule lock</string>
@@ -95,12 +132,13 @@
     <string name="backup_export_success">Exported %1$d schedule(s).</string>
     <string name="backup_export_failed">Could not export backup file.</string>
     <string name="backup_restore_confirm_title">Restore Backup?</string>
-    <string name="backup_restore_confirm_body">Replace your current schedules with %1$d schedule(s) from this backup? Tamper Protection will stay unchanged.</string>
+    <string name="backup_restore_confirm_body">Replace your current schedules and usage limits with %1$d schedule(s) and %2$d usage limit(s) from this backup? Tamper Protection will stay unchanged.</string>
     <string name="btn_restore_confirm">Restore</string>
-    <string name="backup_restore_success">Restored %1$d schedule(s).</string>
+    <string name="backup_restore_success">Restored %1$d schedule(s) and %2$d usage limit(s).</string>
     <string name="backup_restore_invalid">Invalid backup file — no changes were made.</string>
     <string name="backup_restore_blocked_active">Cannot restore backup while a schedule is active.</string>
     <string name="backup_restore_blocked_soon_format">Cannot restore backup — a schedule starts in %1$s (locked within %2$d min of start).</string>
+    <string name="backup_restore_blocked_usage_limit">Cannot restore backup while a usage limit (%1$s) is reached today.</string>
     <string name="settings_footer">Focrypt v%1$s · Offline · Zero network permissions</string>
 
     <string name="picker_title">Select Apps</string>
@@ -122,6 +160,9 @@
     <string name="editor_apps_none">No apps selected yet</string>
     <string name="editor_apps_allowlist_none">Block all apps (0 allowed)</string>
     <string name="editor_select_apps">Select Apps</string>
+    <string name="editor_websites_label">Blocked websites in browsers (optional)</string>
+    <string name="editor_websites_hint">e.g. youtube.com, reddit.com, x.com</string>
+    <string name="editor_websites_helper">Blocks matching domains in Chrome, Samsung Internet, Firefox, Brave, Edge, and DuckDuckGo.</string>
     <string name="editor_block_mode_label">App mode</string>
     <string name="editor_allow_only_apps">Allow only these apps (block everything else)</string>
     <string name="editor_allow_breaks">Allow scheduled breaks</string>
@@ -138,6 +179,7 @@
     <string name="editor_lock_error_soon_reasons_format">Cannot weaken within %3$d min of start (%1$s left: %2$s). Only stricter changes are allowed.</string>
     <string name="weaken_reason_disabled">disabled schedule</string>
     <string name="weaken_reason_removed_blocked_apps">removed blocked apps</string>
+    <string name="weaken_reason_removed_blocked_websites">removed blocked websites</string>
     <string name="weaken_reason_added_allowed_apps">added allowed apps</string>
     <string name="weaken_reason_changed_mode">switched allowlist to blocklist</string>
     <string name="weaken_reason_removed_days">removed active days</string>

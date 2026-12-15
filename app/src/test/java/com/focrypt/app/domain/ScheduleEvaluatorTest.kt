@@ -341,6 +341,35 @@ class ScheduleEvaluatorTest {
         )
     }
 
+    @Test
+    fun nextTransitionInstantTracksScheduleEndsAndQuickLockExpiry() {
+        val work = BlockSchedule(
+            id = "work",
+            name = "Work",
+            enabled = true,
+            daysOfWeek = setOf(DayOfWeek.TUESDAY),
+            startMinuteOfDay = 9 * 60,
+            endMinuteOfDay = 12 * 60,
+            blockedPackages = setOf("com.a"),
+        )
+        val activeNow = atUtc(2026, 12, 15, 10, 0) // Tuesday 10:00
+        // Next transition is Tuesday 12:00 (end of active schedule)
+        assertEquals(
+            atUtc(2026, 12, 15, 12, 0),
+            evaluator.nextTransitionInstant(listOf(work), null, activeNow),
+        )
+
+        val qlEnds = activeNow.plusMinutes(30)
+        val ql = QuickLockSession(
+            blockedPackages = setOf("com.b"),
+            endsAtEpochMs = qlEnds.toInstant().toEpochMilli(),
+        )
+        assertEquals(
+            qlEnds,
+            evaluator.nextTransitionInstant(listOf(work), ql, activeNow),
+        )
+    }
+
     private fun atUtc(year: Int, month: Int, day: Int, hour: Int, minute: Int): ZonedDateTime {
         return ZonedDateTime.of(year, month, day, hour, minute, 0, 0, utc)
     }

@@ -149,14 +149,12 @@ class ScheduleAdapter(
             daysDotsContainer.contentDescription = schedule.formatDays()
             bindDayDots(schedule)
 
-            if (schedule.blockedPackages.isEmpty()) {
-                appsSummaryText.setText(
-                    if (schedule.blockMode == BlockMode.ALLOWLIST) {
-                        R.string.editor_apps_allowlist_none
-                    } else {
-                        R.string.editor_apps_none
-                    },
-                )
+            val appSummary = if (schedule.blockedPackages.isEmpty()) {
+                if (schedule.blockMode == BlockMode.ALLOWLIST) {
+                    ctx.getString(R.string.editor_apps_allowlist_none)
+                } else {
+                    ctx.getString(R.string.editor_apps_none)
+                }
             } else {
                 val labels = schedule.blockedPackages
                     .map { InstalledAppsRepository.getAppLabel(ctx, it) }
@@ -168,11 +166,17 @@ class ScheduleAdapter(
                     BlockMode.BLOCKLIST -> "Block"
                     BlockMode.ALLOWLIST -> "Allow"
                 }
-                appsSummaryText.text = if (extra > 0) {
+                if (extra > 0) {
                     "$modePrefix ${labels.size} $appWord · $preview, +$extra"
                 } else {
                     "$modePrefix ${labels.size} $appWord · $preview"
                 }
+            }
+            appsSummaryText.text = if (schedule.blockedWebsites.isNotEmpty()) {
+                val siteWord = if (schedule.blockedWebsites.size == 1) "site" else "sites"
+                "$appSummary · ${schedule.blockedWebsites.size} $siteWord"
+            } else {
+                appSummary
             }
 
             val rule = schedule.formatBreakRule()

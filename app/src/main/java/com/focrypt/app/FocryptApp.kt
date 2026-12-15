@@ -6,6 +6,8 @@ import com.focrypt.app.domain.BlockingDecisionEngine
 import com.focrypt.app.domain.BreakEvaluator
 import com.focrypt.app.domain.PasswordTamperPolicy
 import com.focrypt.app.domain.ScheduleEvaluator
+import com.focrypt.app.domain.UsageLimitEvaluator
+import com.focrypt.app.service.AppUsageTracker
 
 class FocryptApp : Application() {
     val configRepository: ConfigRepository by lazy {
@@ -20,6 +22,14 @@ class FocryptApp : Application() {
         BreakEvaluator(scheduleEvaluator)
     }
 
+    val usageLimitEvaluator: UsageLimitEvaluator by lazy {
+        UsageLimitEvaluator()
+    }
+
+    val usageTracker: AppUsageTracker by lazy {
+        AppUsageTracker(this)
+    }
+
     val decisionEngine: BlockingDecisionEngine by lazy {
         BlockingDecisionEngine(
             selfPackageName = packageName,
@@ -29,6 +39,7 @@ class FocryptApp : Application() {
                 selfAppName = getString(R.string.app_name),
             ),
             breakEvaluator = breakEvaluator,
+            usageLimitEvaluator = usageLimitEvaluator,
         )
     }
 }

@@ -6,6 +6,7 @@ import java.time.ZonedDateTime
 enum class WeakeningReason {
     DISABLED,
     REMOVED_BLOCKED_APPS,
+    REMOVED_BLOCKED_WEBSITES,
     ADDED_ALLOWED_APPS,
     CHANGED_MODE,
     REMOVED_DAYS,
@@ -133,6 +134,25 @@ object ScheduleTighteningChecker {
         return null
     }
 
+    fun findBlockingUsageRuleLockForRestore(
+        currentRules: List<UsageLimitRule>,
+        replacementRules: List<UsageLimitRule>,
+        usageByPackage: Map<String, PackageUsageToday>,
+        evaluator: UsageLimitEvaluator = UsageLimitEvaluator(),
+    ): UsageLimitRule? {
+        val replacementsById = replacementRules.associateBy { it.id }
+        for (existing in currentRules) {
+            if (!existing.enabled || !existing.hasLimitConfigured) continue
+            val reached = evaluator.evaluateRule(existing, usageByPackage).isLimitReached
+            if (!reached) continue
+            val replacement = replacementsById[existing.id]
+            if (replacement == null || !isStrictTighteningUsageRule(existing, replacement)) {
+                return existing
+            }
+        }
+        return null
+    }
+
     fun hasAnyBlockingSessionOrLock(
         config: BlockerConfig,
         now: ZonedDateTime,
@@ -195,11 +215,90 @@ object ScheduleTighteningChecker {
         updatedPackages: Set<String>,
         updatedMode: BlockMode,
         updatedEndsAtEpochMs: Long,
+        updatedWebsites: Set<String> = existing.blockedWebsites,
     ): Boolean {
         if (updatedEndsAtEpochMs < existing.endsAtEpochMs) {
             return false
         }
+        if (!updatedWebsites.containsAll(existing.blockedWebsites)) {
+            return false
+        }
         return doPackagesTighten(existing.blockMode, existing.blockedPackages, updatedMode, updatedPackages)
+    }
+
+    fun isStrictTighteningUsageRule(
+        existing: UsageLimitRule,
+        updated: UsageLimitRule,
+    ): Boolean {
+        if (existing.enabled && !updated.enabled) {
+            return false
+        }
+        if (!updated.targetPackages.containsAll(existing.targetPackages)) {
+            return false
+        }
+        if (existing.dailyTimeLimitMinutes > 0) {
+            if (updated.dailyTimeLimitMinutes !in 1..existing.dailyTimeLimitMinutes) {
+                return false
+            }
+        }
+        if (existing.dailyOpenLimit > 0) {
+            if (updated.dailyOpenLimit !in 1..existing.dailyOpenLimit) {
+                return false
+            }
+        }
+        return true
+    }
+
+    fun evaluateUsageRuleTogglePolicy(
+        config: BlockerConfig,
+        rule: UsageLimitRule,
+        targetEnabled: Boolean,
+        isLimitReachedToday: Boolean,
+    ): ScheduleChangePolicy {
+        if (targetEnabled || !rule.enabled) {
+            return ScheduleChangePolicy.Allowed
+        }
+        if (isLimitReachedToday) {
+            return ScheduleChangePolicy.BlockedByScheduleLock(ScheduleLockState.Active)
+        }
+        return if (config.tamperConfig.isLocked()) {
+            ScheduleChangePolicy.RequiresPasscode
+        } else {
+            ScheduleChangePolicy.Allowed
+        }
+    }
+
+    fun evaluateUsageRuleEditPolicy(
+        config: BlockerConfig,
+        existing: UsageLimitRule,
+        updated: UsageLimitRule,
+        isLimitReachedToday: Boolean,
+    ): ScheduleChangePolicy {
+        if (isStrictTighteningUsageRule(existing, updated)) {
+            return ScheduleChangePolicy.Allowed
+        }
+        if (isLimitReachedToday) {
+            return ScheduleChangePolicy.BlockedByScheduleLock(ScheduleLockState.Active)
+        }
+        return if (config.tamperConfig.isLocked()) {
+            ScheduleChangePolicy.RequiresPasscode
+        } else {
+            ScheduleChangePolicy.Allowed
+        }
+    }
+
+    fun evaluateUsageRuleDeletePolicy(
+        config: BlockerConfig,
+        isLimitReachedToday: Boolean,
+    ): ScheduleChangePolicy {
+        if (isLimitReachedToday) {
+            return ScheduleChangePolicy.BlockedByScheduleLock(ScheduleLockState.Active)
+        }
+        return if (config.tamperConfig.isLocked()) {
+            ScheduleChangePolicy.RequiresPasscode
+        } else {
+            ScheduleChangePolicy.Allowed
+        }
     }
 
     /**
@@ -230,6 +329,9 @@ object ScheduleTighteningChecker {
             BlockMode.ALLOWLIST to BlockMode.BLOCKLIST -> {
                 reasons.add(WeakeningReason.CHANGED_MODE)
             }
+        }
+        if (!updated.blockedWebsites.containsAll(existing.blockedWebsites)) {
+            reasons.add(WeakeningReason.REMOVED_BLOCKED_WEBSITES)
         }
         if (!updated.daysOfWeek.containsAll(existing.daysOfWeek)) {
             reasons.add(WeakeningReason.REMOVED_DAYS)

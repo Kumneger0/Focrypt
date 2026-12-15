@@ -5,6 +5,7 @@ import java.time.ZonedDateTime
 enum class BlockSource {
     USER_SCHEDULE,
     QUICK_LOCK,
+    USAGE_LIMIT,
     TAMPER_PROTECTION,
 }
 
@@ -24,6 +25,8 @@ sealed class BlockDecision {
         val source: BlockSource,
         val tamperReason: TamperBlockReason? = null,
         val quickLockEndsAtEpochMs: Long = 0L,
+        val blockedWebsite: String? = null,
+        val exceededUsageRules: List<UsageLimitRule> = emptyList(),
     ) : BlockDecision()
 
     data class Allowed(val reason: AllowReason) : BlockDecision()
@@ -34,6 +37,7 @@ class BlockingDecisionEngine(
     private val scheduleEvaluator: ScheduleEvaluator = ScheduleEvaluator(),
     private val tamperPolicy: TamperPolicy = NoOpTamperPolicy,
     private val breakEvaluator: BreakEvaluator = BreakEvaluator(scheduleEvaluator),
+    private val usageLimitEvaluator: UsageLimitEvaluator = UsageLimitEvaluator(),
 ) {
     fun evaluate(
         packageName: String?,
@@ -41,12 +45,14 @@ class BlockingDecisionEngine(
         config: BlockerConfig,
         now: ZonedDateTime,
         systemExemptPackages: Set<String> = emptySet(),
+        usageByPackage: Map<String, PackageUsageToday> = emptyMap(),
     ): BlockDecision {
         return evaluate(
             context = ForegroundContext(packageName = packageName, className = className),
             config = config,
             now = now,
             systemExemptPackages = systemExemptPackages,
+            usageByPackage = usageByPackage,
         )
     }
 
@@ -55,6 +61,7 @@ class BlockingDecisionEngine(
         config: BlockerConfig,
         now: ZonedDateTime,
         systemExemptPackages: Set<String> = emptySet(),
+        usageByPackage: Map<String, PackageUsageToday> = emptyMap(),
     ): BlockDecision {
         val packageName = context.packageName
         if (packageName.isNullOrBlank()) {
@@ -74,51 +81,97 @@ class BlockingDecisionEngine(
 
         val quickLock = config.quickLock
         if (quickLock != null && quickLock.isActive(nowEpochMs)) {
-            val isTarget = when (quickLock.blockMode) {
+            val isPackageTarget = when (quickLock.blockMode) {
                 BlockMode.BLOCKLIST -> packageName in quickLock.blockedPackages
                 BlockMode.ALLOWLIST -> packageName !in quickLock.blockedPackages
             }
-            if (isTarget) {
+            val matchedWebsite = if (!isPackageTarget && context.currentUrl != null) {
+                WebsiteMatcher.findMatchingWebsite(context.currentUrl, quickLock.blockedWebsites)
+            } else {
+                null
+            }
+            if (isPackageTarget || matchedWebsite != null) {
                 return BlockDecision.Blocked(
                     packageName = packageName,
                     activeSchedules = emptyList(),
                     source = BlockSource.QUICK_LOCK,
                     quickLockEndsAtEpochMs = quickLock.endsAtEpochMs,
+                    blockedWebsite = matchedWebsite,
                 )
             }
         }
 
-        if (active.isEmpty()) {
-            return BlockDecision.Allowed(AllowReason.NO_ACTIVE_SCHEDULE)
-        }
-
-        val matchingForPackage = active.filter { schedule ->
-            when (schedule.blockMode) {
-                BlockMode.BLOCKLIST -> packageName in schedule.blockedPackages
-                BlockMode.ALLOWLIST -> packageName !in schedule.blockedPackages
+        var hasActiveOrUsageLimitResult: BlockDecision = if (active.isEmpty()) {
+            BlockDecision.Allowed(AllowReason.NO_ACTIVE_SCHEDULE)
+        } else {
+            val matchedBySchedule = LinkedHashMap<String, String?>()
+            val matchingForTarget = active.filter { schedule ->
+                val isPackageMatch = when (schedule.blockMode) {
+                    BlockMode.BLOCKLIST -> packageName in schedule.blockedPackages
+                    BlockMode.ALLOWLIST -> packageName !in schedule.blockedPackages
+                }
+                if (isPackageMatch) {
+                    matchedBySchedule[schedule.id] = null
+                    true
+                } else {
+                    val websiteMatch = WebsiteMatcher.findMatchingWebsite(
+                        context.currentUrl,
+                        schedule.blockedWebsites,
+                    )
+                    if (websiteMatch != null) {
+                        matchedBySchedule[schedule.id] = websiteMatch
+                        true
+                    } else {
+                        false
+                    }
+                }
+            }
+            if (matchingForTarget.isEmpty()) {
+                BlockDecision.Allowed(AllowReason.NOT_BLOCKED)
+            } else {
+                val enforcingSchedules = matchingForTarget.filterNot { schedule ->
+                    breakEvaluator.evaluateScheduleBreak(
+                        schedule = schedule,
+                        breakState = config.breakStates[schedule.id],
+                        now = now,
+                    ) is BreakStatus.OnBreak
+                }
+                if (enforcingSchedules.isEmpty()) {
+                    BlockDecision.Allowed(AllowReason.ON_BREAK)
+                } else {
+                    val allWebsiteOnly = enforcingSchedules.all { matchedBySchedule[it.id] != null }
+                    val blockedSite = if (allWebsiteOnly) {
+                        enforcingSchedules.firstNotNullOfOrNull { matchedBySchedule[it.id] }
+                    } else {
+                        null
+                    }
+                    return BlockDecision.Blocked(
+                        packageName = packageName,
+                        activeSchedules = enforcingSchedules,
+                        source = BlockSource.USER_SCHEDULE,
+                        blockedWebsite = blockedSite,
+                    )
+                }
             }
         }
-        if (matchingForPackage.isEmpty()) {
-            return BlockDecision.Allowed(AllowReason.NOT_BLOCKED)
+
+        if (config.usageLimits.isNotEmpty()) {
+            val exceeded = usageLimitEvaluator.exceededRulesForPackage(
+                rules = config.usageLimits,
+                packageName = packageName,
+                usageByPackage = usageByPackage,
+            )
+            if (exceeded.isNotEmpty()) {
+                return BlockDecision.Blocked(
+                    packageName = packageName,
+                    activeSchedules = emptyList(),
+                    source = BlockSource.USAGE_LIMIT,
+                    exceededUsageRules = exceeded,
+                )
+            }
         }
 
-        val enforcingSchedules = matchingForPackage.filterNot { schedule ->
-            breakEvaluator.evaluateScheduleBreak(
-                schedule = schedule,
-                breakState = config.breakStates[schedule.id],
-                now = now,
-            ) is BreakStatus.OnBreak
-        }
-
-        if (enforcingSchedules.isEmpty()) {
-            return BlockDecision.Allowed(AllowReason.ON_BREAK)
-        }
-
-        return BlockDecision.Blocked(
-            packageName = packageName,
-            activeSchedules = enforcingSchedules,
-            source = BlockSource.USER_SCHEDULE,
-        )
+        return hasActiveOrUsageLimitResult
     }
 
     fun evaluateVisibleWindows(
@@ -127,12 +180,14 @@ class BlockingDecisionEngine(
         config: BlockerConfig,
         now: ZonedDateTime,
         systemExemptPackages: Set<String> = emptySet(),
+        usageByPackage: Map<String, PackageUsageToday> = emptyMap(),
     ): BlockDecision {
         val primaryDecision = evaluate(
             context = primaryContext,
             config = config,
             now = now,
             systemExemptPackages = systemExemptPackages,
+            usageByPackage = usageByPackage,
         )
         if (primaryDecision is BlockDecision.Blocked) {
             return primaryDecision
@@ -148,6 +203,7 @@ class BlockingDecisionEngine(
                 config = config,
                 now = now,
                 systemExemptPackages = systemExemptPackages,
+                usageByPackage = usageByPackage,
             )
             if (secondary is BlockDecision.Blocked) {
                 return secondary

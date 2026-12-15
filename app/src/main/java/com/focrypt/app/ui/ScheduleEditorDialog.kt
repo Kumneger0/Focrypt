@@ -26,6 +26,7 @@ import com.focrypt.app.domain.ScheduleChangePolicy
 import com.focrypt.app.domain.ScheduleLockState
 import com.focrypt.app.domain.ScheduleTighteningChecker
 import com.focrypt.app.domain.WeakeningReason
+import com.focrypt.app.domain.WebsiteMatcher
 import com.focrypt.app.domain.formatMinutesCeil
 import java.time.DayOfWeek
 import java.time.ZonedDateTime
@@ -45,9 +46,11 @@ class ScheduleEditorDialog : DialogFragment() {
     private var initialBreakIntervalText: String = DEFAULT_BREAK_INTERVAL_TEXT
     private val selectedDays = LinkedHashSet<DayOfWeek>()
     private val selectedPackages = LinkedHashSet<String>()
+    private var initialWebsitesText: String = ""
     private var blockMode: BlockMode = BlockMode.BLOCKLIST
 
     private lateinit var nameInput: EditText
+    private lateinit var editBlockedWebsites: EditText
     private lateinit var editorLockNoticeText: TextView
     private lateinit var editorActionErrorText: TextView
     private lateinit var btnStartTime: Button
@@ -101,6 +104,7 @@ class ScheduleEditorDialog : DialogFragment() {
                 runCatching { DayOfWeek.valueOf(dayName) }.getOrNull()?.let { selectedDays.add(it) }
             }
             selectedPackages.addAll(savedInstanceState.getStringArrayList(STATE_PACKAGES).orEmpty())
+            initialWebsitesText = savedInstanceState.getString(STATE_WEBSITES, "")
             blockMode = BlockMode.valueOf(savedInstanceState.getString(STATE_BLOCK_MODE, BlockMode.BLOCKLIST.name))
         } else {
             val args = arguments
@@ -121,6 +125,9 @@ class ScheduleEditorDialog : DialogFragment() {
                     runCatching { DayOfWeek.valueOf(dayName) }.getOrNull()?.let { selectedDays.add(it) }
                 }
                 selectedPackages.addAll(args.getStringArrayList(ARG_BLOCKED_PACKAGES).orEmpty())
+                initialWebsitesText = args.getStringArrayList(ARG_BLOCKED_WEBSITES)
+                    .orEmpty()
+                    .joinToString(", ")
                 blockMode = BlockMode.valueOf(args.getString(ARG_BLOCK_MODE, BlockMode.BLOCKLIST.name))
             } else {
                 isEditing = false
@@ -154,6 +161,10 @@ class ScheduleEditorDialog : DialogFragment() {
         )
         outState.putStringArrayList(STATE_DAYS, ArrayList(selectedDays.map { it.name }))
         outState.putStringArrayList(STATE_PACKAGES, ArrayList(selectedPackages))
+        outState.putString(
+            STATE_WEBSITES,
+            if (::editBlockedWebsites.isInitialized) editBlockedWebsites.text.toString() else initialWebsitesText,
+        )
         outState.putString(STATE_BLOCK_MODE, blockMode.name)
     }
 
@@ -169,6 +180,8 @@ class ScheduleEditorDialog : DialogFragment() {
         previewText = view.findViewById(R.id.schedulePreviewText)
         daysErrorText = view.findViewById(R.id.daysErrorText)
         scheduleAppsSummary = view.findViewById(R.id.scheduleAppsSummary)
+        editBlockedWebsites = view.findViewById(R.id.editBlockedWebsites)
+        editBlockedWebsites.setText(initialWebsitesText)
         checkAllowOnlyApps = view.findViewById(R.id.checkAllowOnlyApps)
         checkAllowOnlyApps.isChecked = blockMode == BlockMode.ALLOWLIST
         checkAllowOnlyApps.setOnCheckedChangeListener { _, isChecked ->
@@ -475,6 +488,7 @@ class ScheduleEditorDialog : DialogFragment() {
             startMinuteOfDay = startMinuteOfDay,
             endMinuteOfDay = endMinuteOfDay,
             blockedPackages = selectedPackages.toSet(),
+            blockedWebsites = WebsiteMatcher.parseEntries(editBlockedWebsites.text.toString()),
             blockMode = blockMode,
             breakDurationMinutes = breakDuration,
             breakIntervalMinutes = breakInterval,
@@ -560,6 +574,7 @@ class ScheduleEditorDialog : DialogFragment() {
         val resId = when (reason) {
             WeakeningReason.DISABLED -> R.string.weaken_reason_disabled
             WeakeningReason.REMOVED_BLOCKED_APPS -> R.string.weaken_reason_removed_blocked_apps
+            WeakeningReason.REMOVED_BLOCKED_WEBSITES -> R.string.weaken_reason_removed_blocked_websites
             WeakeningReason.ADDED_ALLOWED_APPS -> R.string.weaken_reason_added_allowed_apps
             WeakeningReason.CHANGED_MODE -> R.string.weaken_reason_changed_mode
             WeakeningReason.REMOVED_DAYS -> R.string.weaken_reason_removed_days
@@ -584,6 +599,7 @@ class ScheduleEditorDialog : DialogFragment() {
             startMinuteOfDay = args.getInt(ARG_START_MINUTE, DEFAULT_START_MINUTE),
             endMinuteOfDay = args.getInt(ARG_END_MINUTE, DEFAULT_END_MINUTE),
             blockedPackages = args.getStringArrayList(ARG_BLOCKED_PACKAGES).orEmpty().toSet(),
+            blockedWebsites = args.getStringArrayList(ARG_BLOCKED_WEBSITES).orEmpty().toSet(),
             blockMode = BlockMode.valueOf(args.getString(ARG_BLOCK_MODE, BlockMode.BLOCKLIST.name)),
             breakDurationMinutes = args.getInt(ARG_BREAK_DURATION, 0),
             breakIntervalMinutes = args.getInt(ARG_BREAK_INTERVAL, 0),
@@ -717,6 +733,7 @@ class ScheduleEditorDialog : DialogFragment() {
         private const val ARG_BREAK_INTERVAL = "arg_break_interval"
         private const val ARG_DAYS = "arg_days"
         private const val ARG_BLOCKED_PACKAGES = "arg_blocked_packages"
+        private const val ARG_BLOCKED_WEBSITES = "arg_blocked_websites"
         private const val ARG_BLOCK_MODE = "arg_block_mode"
 
         private const val REQ_CONFIRM_WEAKEN_SAVE = "req_confirm_weaken_save"
@@ -732,6 +749,7 @@ class ScheduleEditorDialog : DialogFragment() {
         private const val STATE_BREAK_INTERVAL_TEXT = "state_break_interval_text"
         private const val STATE_DAYS = "state_days"
         private const val STATE_PACKAGES = "state_packages"
+        private const val STATE_WEBSITES = "state_websites"
         private const val STATE_BLOCK_MODE = "state_block_mode"
 
         fun newInstance(existing: BlockSchedule?): ScheduleEditorDialog {
@@ -747,6 +765,7 @@ class ScheduleEditorDialog : DialogFragment() {
                     putInt(ARG_BREAK_INTERVAL, existing.breakIntervalMinutes)
                     putStringArrayList(ARG_DAYS, ArrayList(existing.daysOfWeek.map { it.name }))
                     putStringArrayList(ARG_BLOCKED_PACKAGES, ArrayList(existing.blockedPackages))
+                    putStringArrayList(ARG_BLOCKED_WEBSITES, ArrayList(existing.blockedWebsites))
                     putString(ARG_BLOCK_MODE, existing.blockMode.name)
                 }
             }

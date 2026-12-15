@@ -32,6 +32,8 @@ import com.focrypt.app.domain.ScheduleLockState
 import com.focrypt.app.domain.ScheduleTighteningChecker
 import com.focrypt.app.domain.formatMinutesCeil
 import com.focrypt.app.service.AccessibilityStatusHelper
+import com.focrypt.app.service.DndController
+import com.focrypt.app.service.FocryptNotificationListenerService
 import com.focrypt.app.service.ServiceWatchdog
 import java.io.ByteArrayOutputStream
 import java.nio.charset.StandardCharsets
@@ -43,6 +45,16 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var settingsA11yBadge: TextView
     private lateinit var settingsBatteryBadge: TextView
     private lateinit var tamperBatteryHint: TextView
+    private lateinit var exactAlarmDivider: View
+    private lateinit var exactAlarmRow: View
+    private lateinit var settingsExactAlarmBadge: TextView
+    private lateinit var btnExactAlarmSettings: Button
+    private lateinit var settingsUsageAccessBadge: TextView
+    private lateinit var btnUsageAccessSettings: Button
+    private lateinit var settingsNotifAccessBadge: TextView
+    private lateinit var btnNotifAccessSettings: Button
+    private lateinit var switchHideBlockedNotifications: SwitchCompat
+    private lateinit var switchDndDuringLock: SwitchCompat
     private lateinit var switchWatchdogAlerts: SwitchCompat
     private lateinit var btnLockBufferOff: Button
     private lateinit var btnLockBuffer15m: Button
@@ -63,6 +75,8 @@ class SettingsActivity : AppCompatActivity() {
     private var restoreAuthorizedForNextPick: Boolean = false
     private var isUpdatingWatchdogSwitch: Boolean = false
     private var isUpdatingActiveGuardSwitch: Boolean = false
+    private var isUpdatingHideNotifsSwitch: Boolean = false
+    private var isUpdatingDndSwitch: Boolean = false
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -115,7 +129,68 @@ class SettingsActivity : AppCompatActivity() {
         settingsA11yBadge = findViewById(R.id.settingsA11yBadge)
         settingsBatteryBadge = findViewById(R.id.settingsBatteryBadge)
         tamperBatteryHint = findViewById(R.id.tamperBatteryHint)
+        exactAlarmDivider = findViewById(R.id.exactAlarmDivider)
+        exactAlarmRow = findViewById(R.id.exactAlarmRow)
+        settingsExactAlarmBadge = findViewById(R.id.settingsExactAlarmBadge)
+        btnExactAlarmSettings = findViewById(R.id.btnExactAlarmSettings)
+        settingsUsageAccessBadge = findViewById(R.id.settingsUsageAccessBadge)
+        btnUsageAccessSettings = findViewById(R.id.btnUsageAccessSettings)
+        settingsNotifAccessBadge = findViewById(R.id.settingsNotifAccessBadge)
+        btnNotifAccessSettings = findViewById(R.id.btnNotifAccessSettings)
+        switchHideBlockedNotifications = findViewById(R.id.switchHideBlockedNotifications)
+        switchDndDuringLock = findViewById(R.id.switchDndDuringLock)
         switchWatchdogAlerts = findViewById(R.id.switchWatchdogAlerts)
+
+        btnExactAlarmSettings.setOnClickListener {
+            runCatching {
+                startActivity(SystemSecurityStatusHelper.createExactAlarmSettingsIntent(this))
+            }
+        }
+
+        btnUsageAccessSettings.setOnClickListener {
+            runCatching {
+                startActivity(SystemSecurityStatusHelper.createUsageAccessSettingsIntent())
+            }
+        }
+
+        btnNotifAccessSettings.setOnClickListener {
+            runCatching {
+                startActivity(SystemSecurityStatusHelper.createNotificationListenerSettingsIntent())
+            }
+        }
+
+        switchHideBlockedNotifications.setOnCheckedChangeListener { _, isChecked ->
+            if (isUpdatingHideNotifsSwitch) return@setOnCheckedChangeListener
+            val app = application as FocryptApp
+            if (isChecked && !SystemSecurityStatusHelper.isNotificationListenerEnabled(this)) {
+                app.configRepository.setHideBlockedNotifications(true)
+                runCatching {
+                    startActivity(SystemSecurityStatusHelper.createNotificationListenerSettingsIntent())
+                }
+            } else {
+                app.configRepository.setHideBlockedNotifications(isChecked)
+                FocryptNotificationListenerService.syncNow()
+            }
+        }
+
+        switchDndDuringLock.setOnCheckedChangeListener { _, isChecked ->
+            if (isUpdatingDndSwitch) return@setOnCheckedChangeListener
+            val app = application as FocryptApp
+            if (isChecked && !SystemSecurityStatusHelper.hasDndPolicyAccess(this)) {
+                app.configRepository.setEnableDndDuringLock(true)
+                runCatching {
+                    startActivity(SystemSecurityStatusHelper.createDndPolicyAccessSettingsIntent())
+                }
+            } else {
+                val updated = app.configRepository.setEnableDndDuringLock(isChecked)
+                DndController.sync(
+                    context = this,
+                    config = updated,
+                    scheduleEvaluator = app.scheduleEvaluator,
+                    breakEvaluator = app.breakEvaluator,
+                )
+            }
+        }
         btnLockBufferOff = findViewById(R.id.btnLockBufferOff)
         btnLockBuffer15m = findViewById(R.id.btnLockBuffer15m)
         btnLockBuffer30m = findViewById(R.id.btnLockBuffer30m)
@@ -458,15 +533,22 @@ class SettingsActivity : AppCompatActivity() {
             is BackupParseResult.Success -> {
                 AlertDialog.Builder(this)
                     .setTitle(R.string.backup_restore_confirm_title)
-                    .setMessage(getString(R.string.backup_restore_confirm_body, parsed.schedules.size))
+                    .setMessage(
+                        getString(
+                            R.string.backup_restore_confirm_body,
+                            parsed.schedules.size,
+                            parsed.usageLimits.size,
+                        ),
+                    )
                     .setNegativeButton(R.string.btn_cancel, null)
                     .setPositiveButton(R.string.btn_restore_confirm) { _, _ ->
                         val app = application as FocryptApp
                         val config = app.configRepository.getConfig()
+                        val now = ZonedDateTime.now()
                         val blockingLock = ScheduleTighteningChecker.findBlockingLockForRestore(
                             currentSchedules = config.schedules,
                             replacementSchedules = parsed.schedules,
-                            now = ZonedDateTime.now(),
+                            now = now,
                             evaluator = app.scheduleEvaluator,
                             preStartLockMinutes = config.preStartLockMinutes,
                         )
@@ -485,6 +567,25 @@ class SettingsActivity : AppCompatActivity() {
                             }
                             return@setPositiveButton
                         }
+                        if (config.usageLimits.isNotEmpty()) {
+                            val usage = app.usageTracker.getTodayUsage(now, forceRefresh = true)
+                            val blockingRule = ScheduleTighteningChecker.findBlockingUsageRuleLockForRestore(
+                                currentRules = config.usageLimits,
+                                replacementRules = parsed.usageLimits,
+                                usageByPackage = usage,
+                                evaluator = app.usageLimitEvaluator,
+                            )
+                            if (blockingRule != null) {
+                                showBackupStatus(
+                                    getString(
+                                        R.string.backup_restore_blocked_usage_limit,
+                                        blockingRule.name.ifBlank { blockingRule.formatRuleSummary() },
+                                    ),
+                                    isError = true,
+                                )
+                                return@setPositiveButton
+                            }
+                        }
                         if (!preAuthorized && !isConfigurationEditable()) {
                             showPasscodeVerifyDialog(
                                 requestKey = REQ_RESTORE_BACKUP,
@@ -494,9 +595,16 @@ class SettingsActivity : AppCompatActivity() {
                             )
                             return@setPositiveButton
                         }
-                        app.configRepository.replaceSchedules(parsed.schedules)
+                        app.configRepository.replaceSchedulesAndUsageLimits(
+                            schedules = parsed.schedules,
+                            usageLimits = parsed.usageLimits,
+                        )
                         showBackupStatus(
-                            text = getString(R.string.backup_restore_success, parsed.schedules.size),
+                            text = getString(
+                                R.string.backup_restore_success,
+                                parsed.schedules.size,
+                                parsed.usageLimits.size,
+                            ),
                             isError = false,
                         )
                     }
@@ -539,6 +647,55 @@ class SettingsActivity : AppCompatActivity() {
             settingsBatteryBadge.setText(R.string.settings_battery_optimized)
             tamperBatteryHint.visibility = View.VISIBLE
         }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            exactAlarmDivider.visibility = View.VISIBLE
+            exactAlarmRow.visibility = View.VISIBLE
+            val exactAllowed = SystemSecurityStatusHelper.canScheduleExactAlarms(this)
+            if (exactAllowed) {
+                styleBadge(settingsExactAlarmBadge, R.color.status_active_bg, R.color.status_active_text)
+                settingsExactAlarmBadge.setText(R.string.settings_exact_alarm_granted)
+                btnExactAlarmSettings.visibility = View.GONE
+            } else {
+                styleBadge(settingsExactAlarmBadge, R.color.status_setup_bg, R.color.status_setup_text)
+                settingsExactAlarmBadge.setText(R.string.settings_exact_alarm_denied)
+                btnExactAlarmSettings.visibility = View.VISIBLE
+            }
+        } else {
+            exactAlarmDivider.visibility = View.GONE
+            exactAlarmRow.visibility = View.GONE
+            btnExactAlarmSettings.visibility = View.GONE
+        }
+
+        val usageGranted = SystemSecurityStatusHelper.hasUsageStatsPermission(this)
+        if (usageGranted) {
+            styleBadge(settingsUsageAccessBadge, R.color.status_active_bg, R.color.status_active_text)
+            settingsUsageAccessBadge.setText(R.string.settings_status_granted)
+            btnUsageAccessSettings.visibility = View.GONE
+        } else {
+            styleBadge(settingsUsageAccessBadge, R.color.status_setup_bg, R.color.status_setup_text)
+            settingsUsageAccessBadge.setText(R.string.settings_status_missing)
+            btnUsageAccessSettings.visibility = View.VISIBLE
+        }
+
+        val notifGranted = SystemSecurityStatusHelper.isNotificationListenerEnabled(this)
+        if (notifGranted) {
+            styleBadge(settingsNotifAccessBadge, R.color.status_active_bg, R.color.status_active_text)
+            settingsNotifAccessBadge.setText(R.string.settings_status_granted)
+            btnNotifAccessSettings.visibility = View.GONE
+        } else {
+            styleBadge(settingsNotifAccessBadge, R.color.status_setup_bg, R.color.status_setup_text)
+            settingsNotifAccessBadge.setText(R.string.settings_status_missing)
+            btnNotifAccessSettings.visibility = View.VISIBLE
+        }
+
+        isUpdatingHideNotifsSwitch = true
+        switchHideBlockedNotifications.isChecked = config.hideBlockedNotifications
+        isUpdatingHideNotifsSwitch = false
+
+        isUpdatingDndSwitch = true
+        switchDndDuringLock.isChecked = config.enableDndDuringLock
+        isUpdatingDndSwitch = false
 
         renderTamperCard(config)
 

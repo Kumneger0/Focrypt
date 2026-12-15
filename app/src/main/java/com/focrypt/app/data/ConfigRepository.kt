@@ -10,6 +10,7 @@ import com.focrypt.app.domain.PasscodeThrottle
 import com.focrypt.app.domain.QuickLockSession
 import com.focrypt.app.domain.ScheduleBreakState
 import com.focrypt.app.domain.TamperConfig
+import com.focrypt.app.domain.UsageLimitRule
 import java.util.concurrent.CopyOnWriteArraySet
 
 class ConfigRepository(context: Context) {
@@ -75,6 +76,48 @@ class ConfigRepository(context: Context) {
             current.copy(
                 schedules = schedules.toList(),
                 breakStates = emptyMap(),
+            )
+        }
+    }
+
+    fun replaceSchedulesAndUsageLimits(
+        schedules: List<BlockSchedule>,
+        usageLimits: List<UsageLimitRule>,
+    ): BlockerConfig {
+        return updateConfig { current ->
+            current.copy(
+                schedules = schedules.toList(),
+                usageLimits = usageLimits.toList(),
+                breakStates = emptyMap(),
+            )
+        }
+    }
+
+    fun upsertUsageLimit(rule: UsageLimitRule): BlockerConfig {
+        return updateConfig { current ->
+            val next = current.usageLimits.toMutableList()
+            val index = next.indexOfFirst { it.id == rule.id }
+            if (index >= 0) {
+                next[index] = rule
+            } else {
+                next.add(rule)
+            }
+            current.copy(usageLimits = next)
+        }
+    }
+
+    fun deleteUsageLimit(ruleId: String): BlockerConfig {
+        return updateConfig { current ->
+            current.copy(usageLimits = current.usageLimits.filterNot { it.id == ruleId })
+        }
+    }
+
+    fun setUsageLimitEnabled(ruleId: String, enabled: Boolean): BlockerConfig {
+        return updateConfig { current ->
+            current.copy(
+                usageLimits = current.usageLimits.map { rule ->
+                    if (rule.id == ruleId) rule.copy(enabled = enabled) else rule
+                },
             )
         }
     }
@@ -197,8 +240,9 @@ class ConfigRepository(context: Context) {
         blockMode: BlockMode = BlockMode.BLOCKLIST,
         durationMinutes: Int,
         nowEpochMs: Long = System.currentTimeMillis(),
+        blockedWebsites: Set<String> = emptySet(),
     ): BlockerConfig {
-        if (blockMode == BlockMode.BLOCKLIST && blockedPackages.isEmpty() ||
+        if ((blockMode == BlockMode.BLOCKLIST && blockedPackages.isEmpty() && blockedWebsites.isEmpty()) ||
             durationMinutes !in QuickLockSession.MIN_DURATION_MINUTES..QuickLockSession.MAX_DURATION_MINUTES
         ) {
             return getConfig()
@@ -208,6 +252,7 @@ class ConfigRepository(context: Context) {
             current.copy(
                 quickLock = QuickLockSession(
                     blockedPackages = blockedPackages.toSet(),
+                    blockedWebsites = blockedWebsites.toSet(),
                     blockMode = blockMode,
                     endsAtEpochMs = endsAtMs,
                 ),
@@ -219,11 +264,13 @@ class ConfigRepository(context: Context) {
         packages: Set<String>,
         blockMode: BlockMode,
         endsAtEpochMs: Long,
+        blockedWebsites: Set<String> = emptySet(),
     ): BlockerConfig {
         return updateConfig { current ->
             current.copy(
                 quickLock = QuickLockSession(
                     blockedPackages = packages.toSet(),
+                    blockedWebsites = blockedWebsites.toSet(),
                     blockMode = blockMode,
                     endsAtEpochMs = endsAtEpochMs,
                 ),
@@ -254,6 +301,18 @@ class ConfigRepository(context: Context) {
     fun setGuardDuringActiveLock(enabled: Boolean): BlockerConfig {
         return updateTamperConfig { current ->
             current.copy(guardDuringActiveLock = enabled)
+        }
+    }
+
+    fun setHideBlockedNotifications(enabled: Boolean): BlockerConfig {
+        return updateConfig { current ->
+            current.copy(hideBlockedNotifications = enabled)
+        }
+    }
+
+    fun setEnableDndDuringLock(enabled: Boolean): BlockerConfig {
+        return updateConfig { current ->
+            current.copy(enableDndDuringLock = enabled)
         }
     }
 

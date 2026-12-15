@@ -28,6 +28,8 @@ import com.focrypt.app.domain.BreakStatus
 import com.focrypt.app.domain.ScheduleChangePolicy
 import com.focrypt.app.domain.ScheduleLockState
 import com.focrypt.app.domain.ScheduleTighteningChecker
+import com.focrypt.app.domain.UsageLimitRule
+import com.focrypt.app.domain.UsageRuleStatus
 import com.focrypt.app.domain.formatMinutesCeil
 import com.focrypt.app.service.AccessibilityStatusHelper
 import java.time.ZonedDateTime
@@ -54,6 +56,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var schedulesEmptyCard: LinearLayout
     private lateinit var schedulesRecyclerView: RecyclerView
     private lateinit var scheduleAdapter: ScheduleAdapter
+
+    private lateinit var btnAddUsageLimit: Button
+    private lateinit var usageAccessWarningBanner: LinearLayout
+    private lateinit var usageLimitsEmptyText: TextView
+    private lateinit var usageLimitsRecyclerView: RecyclerView
+    private lateinit var usageLimitAdapter: UsageLimitAdapter
 
     private var accessibilityManager: AccessibilityManager? = null
     private val accessibilityStateListener = AccessibilityManager.AccessibilityStateChangeListener {
@@ -94,6 +102,11 @@ class MainActivity : AppCompatActivity() {
         btnAddSchedule = findViewById(R.id.btnAddSchedule)
         schedulesEmptyCard = findViewById(R.id.schedulesEmptyCard)
         schedulesRecyclerView = findViewById(R.id.schedulesRecyclerView)
+
+        btnAddUsageLimit = findViewById(R.id.btnAddUsageLimit)
+        usageAccessWarningBanner = findViewById(R.id.usageAccessWarningBanner)
+        usageLimitsEmptyText = findViewById(R.id.usageLimitsEmptyText)
+        usageLimitsRecyclerView = findViewById(R.id.usageLimitsRecyclerView)
 
         findViewById<ImageButton>(R.id.btnSettings).setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
@@ -158,6 +171,62 @@ class MainActivity : AppCompatActivity() {
         )
         schedulesRecyclerView.layoutManager = LinearLayoutManager(this)
         schedulesRecyclerView.adapter = scheduleAdapter
+
+        usageLimitAdapter = UsageLimitAdapter(
+            onClick = { rule ->
+                openUsageLimitEditor(rule)
+            },
+            onToggleEnabled = { rule, enabled ->
+                val app = application as FocryptApp
+                val config = app.configRepository.getConfig()
+                val usage = app.usageTracker.getTodayUsage(ZonedDateTime.now(), forceRefresh = true)
+                val reached = app.usageLimitEvaluator.evaluateRule(rule, usage).isLimitReached
+                when (ScheduleTighteningChecker.evaluateUsageRuleTogglePolicy(
+                    config = config,
+                    rule = rule,
+                    targetEnabled = enabled,
+                    isLimitReachedToday = reached,
+                )) {
+                    ScheduleChangePolicy.Allowed -> {
+                        app.configRepository.setUsageLimitEnabled(rule.id, enabled)
+                    }
+
+                    is ScheduleChangePolicy.BlockedByScheduleLock -> {
+                        renderState()
+                        Toast.makeText(this, R.string.usage_limit_toggle_locked, Toast.LENGTH_LONG).show()
+                    }
+
+                    ScheduleChangePolicy.RequiresPasscode -> {
+                        val payload = Bundle().apply {
+                            putString(EXTRA_USAGE_RULE_ID, rule.id)
+                            putBoolean(EXTRA_ENABLED, enabled)
+                        }
+                        val immediate = runWithPasscodeGuard(
+                            requestKey = REQ_TOGGLE_USAGE_LIMIT,
+                            subtitleRes = R.string.tamper_verify_toggle_usage_limit,
+                            payload = payload,
+                        ) {
+                            app.configRepository.setUsageLimitEnabled(rule.id, enabled)
+                        }
+                        if (!immediate) {
+                            renderState()
+                        }
+                    }
+                }
+            },
+        )
+        usageLimitsRecyclerView.layoutManager = LinearLayoutManager(this)
+        usageLimitsRecyclerView.adapter = usageLimitAdapter
+
+        usageAccessWarningBanner.setOnClickListener {
+            runCatching {
+                startActivity(SystemSecurityStatusHelper.createUsageAccessSettingsIntent())
+            }
+        }
+
+        btnAddUsageLimit.setOnClickListener {
+            openUsageLimitEditor(null)
+        }
 
         btnEnableAccessibility.setOnClickListener {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -230,12 +299,34 @@ class MainActivity : AppCompatActivity() {
             }
             app.configRepository.setScheduleEnabled(id, enabled)
         }
+        supportFragmentManager.setFragmentResultListener(REQ_TOGGLE_USAGE_LIMIT, this) { _, result ->
+            val id = result.getString(EXTRA_USAGE_RULE_ID) ?: return@setFragmentResultListener
+            val enabled = result.getBoolean(EXTRA_ENABLED, true)
+            val app = application as FocryptApp
+            val rule = app.configRepository.getConfig().usageLimits.firstOrNull { it.id == id }
+            if (rule != null && !enabled) {
+                val usage = app.usageTracker.getTodayUsage(ZonedDateTime.now(), forceRefresh = true)
+                if (app.usageLimitEvaluator.evaluateRule(rule, usage).isLimitReached) {
+                    renderState()
+                    Toast.makeText(this, R.string.usage_limit_toggle_locked, Toast.LENGTH_LONG).show()
+                    return@setFragmentResultListener
+                }
+            }
+            app.configRepository.setUsageLimitEnabled(id, enabled)
+        }
     }
 
     private fun openScheduleEditor(schedule: BlockSchedule?) {
         if (supportFragmentManager.findFragmentByTag(ScheduleEditorDialog.TAG) == null) {
             ScheduleEditorDialog.newInstance(schedule)
                 .show(supportFragmentManager, ScheduleEditorDialog.TAG)
+        }
+    }
+
+    private fun openUsageLimitEditor(rule: UsageLimitRule?) {
+        if (supportFragmentManager.findFragmentByTag(UsageLimitEditorDialog.TAG) == null) {
+            UsageLimitEditorDialog.newInstance(rule)
+                .show(supportFragmentManager, UsageLimitEditorDialog.TAG)
         }
     }
 
@@ -332,6 +423,32 @@ class MainActivity : AppCompatActivity() {
             schedulesRecyclerView.visibility = View.VISIBLE
             scheduleAdapter.submitList(config.schedules, activeIds, breakStatuses, lockStates)
         }
+
+        val hasEnabledUsageLimits = config.usageLimits.any { it.enabled && it.hasLimitConfigured }
+        val hasUsageAccess = SystemSecurityStatusHelper.hasUsageStatsPermission(this)
+        usageAccessWarningBanner.visibility = if (hasEnabledUsageLimits && !hasUsageAccess) {
+            View.VISIBLE
+        } else {
+            View.GONE
+        }
+
+        if (config.usageLimits.isEmpty()) {
+            usageLimitsEmptyText.visibility = View.VISIBLE
+            usageLimitsRecyclerView.visibility = View.GONE
+        } else {
+            usageLimitsEmptyText.visibility = View.GONE
+            usageLimitsRecyclerView.visibility = View.VISIBLE
+            val usageByPackage = if (hasUsageAccess) {
+                app.usageTracker.getTodayUsage(now)
+            } else {
+                emptyMap()
+            }
+            val usageStatuses = LinkedHashMap<String, UsageRuleStatus>(config.usageLimits.size)
+            for (rule in config.usageLimits) {
+                usageStatuses[rule.id] = app.usageLimitEvaluator.evaluateRule(rule, usageByPackage)
+            }
+            usageLimitAdapter.submitList(config.usageLimits, usageStatuses)
+        }
     }
 
     private fun renderStatusCard(
@@ -346,16 +463,10 @@ class MainActivity : AppCompatActivity() {
         statusCard.visibility = View.VISIBLE
         setHeaderStatus(getString(R.string.app_subtitle), R.color.text_muted)
         val readySchedules = config.schedules.filter { schedule ->
-            schedule.enabled && when (schedule.blockMode) {
-                BlockMode.BLOCKLIST -> schedule.blockedPackages.isNotEmpty()
-                BlockMode.ALLOWLIST -> true
-            }
+            schedule.enabled && schedule.hasBlockingEffect
         }
         val activeWithApps = activeSchedules.filter { schedule ->
-            when (schedule.blockMode) {
-                BlockMode.BLOCKLIST -> schedule.blockedPackages.isNotEmpty()
-                BlockMode.ALLOWLIST -> true
-            }
+            schedule.hasBlockingEffect
         }
         val nowMs = System.currentTimeMillis()
         val activeQuickLock = config.quickLock?.takeIf { it.isActive(nowMs) }
@@ -501,10 +612,11 @@ class MainActivity : AppCompatActivity() {
                     BlockMode.BLOCKLIST -> getString(R.string.quick_lock_mode_block)
                     BlockMode.ALLOWLIST -> getString(R.string.quick_lock_mode_allow)
                 }
+                val targetCount = activeQuickLock.blockedPackages.size + activeQuickLock.blockedWebsites.size
                 getString(
                     R.string.quick_lock_active_format_with_mode,
                     modeLabel,
-                    activeQuickLock.blockedPackages.size,
+                    targetCount,
                     remainingText,
                 )
             }
@@ -536,8 +648,10 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val UI_REFRESH_INTERVAL_MS = 15_000L
         private const val REQ_TOGGLE_SCHEDULE = "req_toggle_schedule"
+        private const val REQ_TOGGLE_USAGE_LIMIT = "req_toggle_usage_limit"
 
         private const val EXTRA_SCHEDULE_ID = "extra_schedule_id"
+        private const val EXTRA_USAGE_RULE_ID = "extra_usage_rule_id"
         private const val EXTRA_ENABLED = "extra_enabled"
     }
 }

@@ -109,15 +109,62 @@ class ScheduleEvaluator {
         var earliest: ZonedDateTime? = null
 
         for (schedule in schedules) {
-            // In BLOCKLIST mode, empty package list means nothing to block — skip.
-            // In ALLOWLIST mode, empty allowed list means block everything — still track.
-            if (schedule.blockMode == BlockMode.BLOCKLIST && schedule.blockedPackages.isEmpty()) {
+            if (!schedule.hasBlockingEffect) {
                 continue
             }
             val candidate = nextStartInstant(schedule, now) ?: continue
             if (earliest == null || candidate.toInstant().isBefore(earliest.toInstant())) {
                 earliest = candidate
             }
+        }
+        return earliest
+    }
+
+    /**
+     * Returns the earliest future start, end, or Quick Lock expiration instant across [schedules]
+     * and [quickLock] strictly after [now]. Used to wake alarms for both enforcement start and
+     * end transitions (DND / active guard cleanup).
+     */
+    fun nextTransitionInstant(
+        schedules: List<BlockSchedule>,
+        quickLock: QuickLockSession?,
+        now: ZonedDateTime,
+    ): ZonedDateTime? {
+        var earliest: ZonedDateTime? = null
+        fun consider(candidate: ZonedDateTime?) {
+            if (candidate == null || !candidate.isAfter(now)) return
+            if (earliest == null || candidate.toInstant().isBefore(earliest!!.toInstant())) {
+                earliest = candidate
+            }
+        }
+
+        val baseDate = now.toLocalDate()
+        for (schedule in schedules) {
+            if (!schedule.enabled || schedule.daysOfWeek.isEmpty() || !schedule.hasBlockingEffect) {
+                continue
+            }
+            consider(nextStartInstant(schedule, now))
+
+            val endTime = LocalTime.of(schedule.endMinuteOfDay / 60, schedule.endMinuteOfDay % 60)
+            val spillsNextDay = schedule.isOvernight || (schedule.isAllDay && schedule.startMinuteOfDay > 0)
+            for (offset in -1L..7L) {
+                val startDate = baseDate.plusDays(offset)
+                if (startDate.dayOfWeek !in schedule.daysOfWeek) continue
+                val endDate = if (spillsNextDay) startDate.plusDays(1) else startDate
+                val endCandidate = ZonedDateTime.of(endDate, endTime, now.zone)
+                if (endCandidate.isAfter(now)) {
+                    consider(endCandidate)
+                    break
+                }
+            }
+        }
+
+        if (quickLock != null && quickLock.isActive(now.toInstant().toEpochMilli())) {
+            val qlEnd = ZonedDateTime.ofInstant(
+                java.time.Instant.ofEpochMilli(quickLock.endsAtEpochMs),
+                now.zone,
+            )
+            consider(qlEnd)
         }
         return earliest
     }

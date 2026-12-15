@@ -6,6 +6,7 @@ import com.focrypt.app.domain.BlockerConfig
 import com.focrypt.app.domain.QuickLockSession
 import com.focrypt.app.domain.ScheduleBreakState
 import com.focrypt.app.domain.TamperConfig
+import com.focrypt.app.domain.UsageLimitRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -26,6 +27,7 @@ class ConfigSerializerTest {
                     startMinuteOfDay = 9 * 60,
                     endMinuteOfDay = 12 * 60,
                     blockedPackages = setOf("com.example.instagram", "com.example.tiktok"),
+                    blockedWebsites = setOf("youtube.com", "reddit.com"),
                     breakDurationMinutes = 10,
                     breakIntervalMinutes = 60,
                 ),
@@ -59,10 +61,23 @@ class ConfigSerializerTest {
             ),
             quickLock = QuickLockSession(
                 blockedPackages = setOf("com.example.reddit"),
+                blockedWebsites = setOf("x.com"),
                 endsAtEpochMs = 1_700_003_600_000L,
             ),
             watchdogAlertsEnabled = true,
             preStartLockMinutes = 60,
+            usageLimits = listOf(
+                UsageLimitRule(
+                    id = "u1",
+                    name = "Social Cap",
+                    enabled = true,
+                    targetPackages = setOf("com.example.instagram"),
+                    dailyTimeLimitMinutes = 30,
+                    dailyOpenLimit = 5,
+                ),
+            ),
+            hideBlockedNotifications = true,
+            enableDndDuringLock = true,
         )
 
         val json = ConfigSerializer.serialize(original)
@@ -184,6 +199,16 @@ class ConfigSerializerTest {
             breakStates = mapOf(
                 "s1" to ScheduleBreakState(1_700_000_600_000L, 1_700_000_600_000L),
             ),
+            usageLimits = listOf(
+                UsageLimitRule(
+                    id = "u1",
+                    name = "Daily Cap",
+                    enabled = true,
+                    targetPackages = setOf("com.example.youtube"),
+                    dailyTimeLimitMinutes = 25,
+                    dailyOpenLimit = 4,
+                ),
+            ),
         )
 
         val backupJson = ConfigSerializer.serializeBackup(original)
@@ -194,6 +219,7 @@ class ConfigSerializerTest {
         val parsed = ConfigSerializer.deserializeBackup(backupJson)
         assertTrue(parsed is BackupParseResult.Success)
         assertEquals(original.schedules, (parsed as BackupParseResult.Success).schedules)
+        assertEquals(original.usageLimits, parsed.usageLimits)
     }
 
     @Test

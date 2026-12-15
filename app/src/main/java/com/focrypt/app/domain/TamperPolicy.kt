@@ -17,6 +17,7 @@ data class ForegroundContext(
     val className: String? = null,
     val windowTitle: String? = null,
     val visibleTexts: List<String> = emptyList(),
+    val currentUrl: String? = null,
 )
 
 /**

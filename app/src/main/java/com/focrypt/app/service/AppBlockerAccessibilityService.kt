@@ -21,8 +21,10 @@ import com.focrypt.app.domain.BlockSource
 import com.focrypt.app.domain.BlockerConfig
 import com.focrypt.app.domain.BreakStatus
 import com.focrypt.app.domain.ForegroundContext
+import com.focrypt.app.domain.PackageUsageToday
 import com.focrypt.app.domain.PasswordTamperPolicy
 import com.focrypt.app.domain.TamperBlockReason
+import com.focrypt.app.domain.WebsiteMatcher
 import com.focrypt.app.domain.formatMinutesCeil
 import com.focrypt.app.ui.BlockedActivity
 import java.time.ZonedDateTime
@@ -42,9 +44,18 @@ class AppBlockerAccessibilityService : AccessibilityService() {
     private var lastForegroundPackage: String? = null
     private var scheduledBreakRecheck: Runnable? = null
     private var scheduledBoundaryRecheck: Runnable? = null
+    private var scheduledUsageRecheck: Runnable? = null
 
     private val configChangeListener: (BlockerConfig) -> Unit = { updatedConfig ->
         mainHandler.post {
+            val app = application as FocryptApp
+            DndController.sync(
+                context = this,
+                config = updatedConfig,
+                scheduleEvaluator = app.scheduleEvaluator,
+                breakEvaluator = app.breakEvaluator,
+            )
+            FocryptNotificationListenerService.syncNow()
             scheduleBoundaryTracking(updatedConfig)
             recheckCurrentForeground(resetDebounce = true)
         }
@@ -60,6 +71,13 @@ class AppBlockerAccessibilityService : AccessibilityService() {
         val config = app.configRepository.getConfig()
         app.configRepository.addListener(configChangeListener)
         DevicePolicyController.syncDeviceOwnerRestrictions(this, config.tamperConfig)
+        DndController.sync(
+            context = this,
+            config = config,
+            scheduleEvaluator = app.scheduleEvaluator,
+            breakEvaluator = app.breakEvaluator,
+        )
+        FocryptNotificationListenerService.syncNow()
         scheduleBoundaryTracking(config)
         ServiceWatchdog.cancelNotification(this)
     }
@@ -72,6 +90,7 @@ class AppBlockerAccessibilityService : AccessibilityService() {
         (application as FocryptApp).configRepository.removeListener(configChangeListener)
         cancelScheduledBreakRecheck()
         cancelScheduledBoundaryRecheck()
+        cancelScheduledUsageRecheck()
         ServiceWatchdog.checkAndNotify(this, forceUnbound = true)
         return super.onUnbind(intent)
     }
@@ -84,6 +103,7 @@ class AppBlockerAccessibilityService : AccessibilityService() {
         (application as FocryptApp).configRepository.removeListener(configChangeListener)
         cancelScheduledBreakRecheck()
         cancelScheduledBoundaryRecheck()
+        cancelScheduledUsageRecheck()
         super.onDestroy()
     }
 
@@ -104,9 +124,13 @@ class AppBlockerAccessibilityService : AccessibilityService() {
         val now = ZonedDateTime.now()
         val isGuardedPackage = pkg != null && pkg in GUARDED_TAMPER_PACKAGES
         val guardActive = shouldScanGuardedPackages(app, config, now)
+        val isWebsiteScanTarget = pkg != null &&
+            pkg in WebsiteMatcher.KNOWN_BROWSER_PACKAGES &&
+            hasActiveWebsiteRules(app, config, now)
 
         if (eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
-            if (!isGuardedPackage || !guardActive) {
+            val shouldScanContent = (isGuardedPackage && guardActive) || isWebsiteScanTarget
+            if (!shouldScanContent) {
                 return
             }
             val nowElapsed = SystemClock.elapsedRealtime()
@@ -141,18 +165,29 @@ class AppBlockerAccessibilityService : AccessibilityService() {
             if (pkg == lastSettingsPackage) lastSettingsActivityClass else null
         }
 
-        val context = if (isGuardedPackage && guardActive) {
-            buildGuardedContext(pkg!!, effectiveClass, event)
+        val currentUrl = if (isWebsiteScanTarget) {
+            extractBrowserUrl(pkg!!)
         } else {
-            ForegroundContext(packageName = pkg, className = effectiveClass)
+            null
+        }
+        val context = if (isGuardedPackage && guardActive) {
+            buildGuardedContext(pkg!!, effectiveClass, event, currentUrl)
+        } else {
+            ForegroundContext(
+                packageName = pkg,
+                className = effectiveClass,
+                currentUrl = currentUrl,
+            )
         }
 
+        val usageByPackage = queryUsageIfNeeded(app, config, now, forceRefresh = eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)
         val decision = if (eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
             app.decisionEngine.evaluate(
                 context = context,
                 config = config,
                 now = now,
                 systemExemptPackages = systemExemptPackages,
+                usageByPackage = usageByPackage,
             )
         } else {
             val visibleApps = collectVisibleAppPackages()
@@ -166,6 +201,7 @@ class AppBlockerAccessibilityService : AccessibilityService() {
                 config = config,
                 now = now,
                 systemExemptPackages = systemExemptPackages,
+                usageByPackage = usageByPackage,
             )
         }
 
@@ -191,10 +227,18 @@ class AppBlockerAccessibilityService : AccessibilityService() {
                 ) {
                     cancelScheduledBreakRecheck()
                 }
+
+                val trackedPkg = pkg?.takeIf { it != packageName && it !in TRANSIENT_UI_PACKAGES }
+                if (trackedPkg != null && usageByPackage.isNotEmpty()) {
+                    scheduleUsageLimitExpiryRecheck(app, config, trackedPkg, usageByPackage)
+                } else if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                    cancelScheduledUsageRecheck()
+                }
             }
 
             is BlockDecision.Blocked -> {
                 cancelScheduledBreakRecheck()
+                cancelScheduledUsageRecheck()
                 launchBlockedScreen(decision)
             }
         }
@@ -206,12 +250,17 @@ class AppBlockerAccessibilityService : AccessibilityService() {
 
     private fun launchBlockedScreen(decision: BlockDecision.Blocked) {
         val nowElapsed = SystemClock.elapsedRealtime()
-        if (decision.packageName == lastBlockedPackage &&
+        val dedupeKey = if (decision.blockedWebsite != null) {
+            "${decision.packageName}:${decision.blockedWebsite}"
+        } else {
+            decision.packageName
+        }
+        if (dedupeKey == lastBlockedPackage &&
             nowElapsed - lastBlockElapsedMs < BLOCK_DEBOUNCE_MS
         ) {
             return
         }
-        lastBlockedPackage = decision.packageName
+        lastBlockedPackage = dedupeKey
         lastBlockElapsedMs = nowElapsed
 
         val blockIntent = when (decision.source) {
@@ -224,7 +273,8 @@ class AppBlockerAccessibilityService : AccessibilityService() {
             }
 
             BlockSource.QUICK_LOCK -> {
-                val label = InstalledAppsRepository.getAppLabel(this, decision.packageName)
+                val label = decision.blockedWebsite
+                    ?: InstalledAppsRepository.getAppLabel(this, decision.packageName)
                 val remainingMs = (decision.quickLockEndsAtEpochMs - System.currentTimeMillis()).coerceAtLeast(0L)
                 val summary = getString(
                     R.string.quick_lock_blocked_summary_format,
@@ -240,7 +290,8 @@ class AppBlockerAccessibilityService : AccessibilityService() {
             }
 
             BlockSource.USER_SCHEDULE -> {
-                val label = InstalledAppsRepository.getAppLabel(this, decision.packageName)
+                val label = decision.blockedWebsite
+                    ?: InstalledAppsRepository.getAppLabel(this, decision.packageName)
                 val scheduleSummary = decision.activeSchedules.joinToString(", ") { schedule ->
                     schedule.name.ifBlank { schedule.formatRange() }
                 }
@@ -251,6 +302,21 @@ class AppBlockerAccessibilityService : AccessibilityService() {
                     blockedLabel = label,
                     scheduleSummary = scheduleSummary,
                     scheduleIds = scheduleIds,
+                )
+            }
+
+            BlockSource.USAGE_LIMIT -> {
+                val label = InstalledAppsRepository.getAppLabel(this, decision.packageName)
+                val ruleNames = decision.exceededUsageRules.joinToString(", ") { rule ->
+                    rule.name.ifBlank { rule.formatRuleSummary() }
+                }
+                val summary = getString(R.string.usage_limit_blocked_summary_format, ruleNames)
+                BlockedActivity.createIntent(
+                    context = this,
+                    blockedPackage = decision.packageName,
+                    blockedLabel = label,
+                    scheduleSummary = summary,
+                    scheduleIds = arrayListOf(),
                 )
             }
         }
@@ -289,11 +355,21 @@ class AppBlockerAccessibilityService : AccessibilityService() {
             scheduledBreakRecheck = null
             val foregroundPkg = lastForegroundPackage ?: return@Runnable
             val latestConfig = app.configRepository.getConfig()
+            val checkNow = ZonedDateTime.now()
+            val usage = queryUsageIfNeeded(app, latestConfig, checkNow, forceRefresh = false)
             val decision = app.decisionEngine.evaluate(
-                context = ForegroundContext(packageName = foregroundPkg),
+                context = ForegroundContext(
+                    packageName = foregroundPkg,
+                    currentUrl = if (foregroundPkg in WebsiteMatcher.KNOWN_BROWSER_PACKAGES) {
+                        extractBrowserUrl(foregroundPkg)
+                    } else {
+                        null
+                    },
+                ),
                 config = latestConfig,
-                now = ZonedDateTime.now(),
+                now = checkNow,
                 systemExemptPackages = systemExemptPackages,
+                usageByPackage = usage,
             )
             if (decision is BlockDecision.Blocked) {
                 lastBlockedPackage = null
@@ -309,6 +385,33 @@ class AppBlockerAccessibilityService : AccessibilityService() {
         scheduledBreakRecheck = null
     }
 
+    private fun scheduleUsageLimitExpiryRecheck(
+        app: FocryptApp,
+        config: BlockerConfig,
+        pkg: String,
+        usageByPackage: Map<String, PackageUsageToday>,
+    ) {
+        val remainingMs = app.usageLimitEvaluator.remainingMsForActivePackage(
+            rules = config.usageLimits,
+            packageName = pkg,
+            usageByPackage = usageByPackage,
+        ) ?: return
+        if (remainingMs > MAX_IN_PROCESS_BOUNDARY_DELAY_MS) return
+
+        cancelScheduledUsageRecheck()
+        val runnable = Runnable {
+            scheduledUsageRecheck = null
+            recheckCurrentForeground(resetDebounce = true)
+        }
+        scheduledUsageRecheck = runnable
+        mainHandler.postDelayed(runnable, remainingMs + BREAK_RECHECK_BUFFER_MS)
+    }
+
+    private fun cancelScheduledUsageRecheck() {
+        scheduledUsageRecheck?.let { mainHandler.removeCallbacks(it) }
+        scheduledUsageRecheck = null
+    }
+
     private fun scheduleBoundaryTracking(config: BlockerConfig) {
         val app = application as FocryptApp
         val now = ZonedDateTime.now()
@@ -320,12 +423,23 @@ class AppBlockerAccessibilityService : AccessibilityService() {
         )
 
         cancelScheduledBoundaryRecheck()
-        val nextStart = app.scheduleEvaluator.nextBoundaryInstant(config.schedules, now) ?: return
-        val delayMs = nextStart.toInstant().toEpochMilli() - now.toInstant().toEpochMilli()
+        val nextTransition = app.scheduleEvaluator.nextTransitionInstant(
+            schedules = config.schedules,
+            quickLock = config.quickLock,
+            now = now,
+        ) ?: return
+        val delayMs = nextTransition.toInstant().toEpochMilli() - now.toInstant().toEpochMilli()
         if (delayMs in 0L..MAX_IN_PROCESS_BOUNDARY_DELAY_MS) {
             val runnable = Runnable {
                 scheduledBoundaryRecheck = null
                 val latest = app.configRepository.getConfig()
+                DndController.sync(
+                    context = this,
+                    config = latest,
+                    scheduleEvaluator = app.scheduleEvaluator,
+                    breakEvaluator = app.breakEvaluator,
+                )
+                FocryptNotificationListenerService.syncNow()
                 scheduleBoundaryTracking(latest)
                 recheckCurrentForeground(resetDebounce = true)
             }
@@ -344,12 +458,22 @@ class AppBlockerAccessibilityService : AccessibilityService() {
         val config = app.configRepository.getConfig()
         val visible = collectVisibleAppPackages()
         val primaryPkg = visible.firstOrNull() ?: lastForegroundPackage ?: return
+        val now = ZonedDateTime.now()
+        val currentUrl = if (primaryPkg in WebsiteMatcher.KNOWN_BROWSER_PACKAGES &&
+            hasActiveWebsiteRules(app, config, now)
+        ) {
+            extractBrowserUrl(primaryPkg)
+        } else {
+            null
+        }
+        val usage = queryUsageIfNeeded(app, config, now, forceRefresh = true)
         val decision = app.decisionEngine.evaluateVisibleWindows(
-            primaryContext = ForegroundContext(packageName = primaryPkg),
+            primaryContext = ForegroundContext(packageName = primaryPkg, currentUrl = currentUrl),
             visiblePackages = visible,
             config = config,
-            now = ZonedDateTime.now(),
+            now = now,
             systemExemptPackages = systemExemptPackages,
+            usageByPackage = usage,
         )
         if (decision is BlockDecision.Blocked) {
             if (resetDebounce) {
@@ -376,6 +500,7 @@ class AppBlockerAccessibilityService : AccessibilityService() {
         pkg: String,
         effectiveClass: String?,
         event: AccessibilityEvent,
+        currentUrl: String? = null,
     ): ForegroundContext {
         val texts = ArrayList<String>(MAX_COLLECTED_TEXTS)
         for (item in event.text) {
@@ -405,7 +530,70 @@ class AppBlockerAccessibilityService : AccessibilityService() {
             className = effectiveClass,
             windowTitle = windowTitle,
             visibleTexts = texts,
+            currentUrl = currentUrl,
         )
+    }
+
+    private fun queryUsageIfNeeded(
+        app: FocryptApp,
+        config: BlockerConfig,
+        now: ZonedDateTime,
+        forceRefresh: Boolean,
+    ): Map<String, PackageUsageToday> {
+        if (config.usageLimits.none { it.enabled && it.hasLimitConfigured }) {
+            return emptyMap()
+        }
+        return app.usageTracker.getTodayUsage(now, forceRefresh = forceRefresh)
+    }
+
+    private fun hasActiveWebsiteRules(
+        app: FocryptApp,
+        config: BlockerConfig,
+        now: ZonedDateTime,
+    ): Boolean {
+        val nowMs = now.toInstant().toEpochMilli()
+        val quickLock = config.quickLock
+        if (quickLock != null && quickLock.isActive(nowMs) && quickLock.blockedWebsites.isNotEmpty()) {
+            return true
+        }
+        return app.scheduleEvaluator.activeSchedules(config.schedules, now)
+            .any { it.blockedWebsites.isNotEmpty() }
+    }
+
+    private fun extractBrowserUrl(pkg: String): String? {
+        val root = runCatching { rootInActiveWindow }.getOrNull() ?: return null
+        val knownIds = WebsiteMatcher.KNOWN_BROWSER_URL_BAR_IDS[pkg].orEmpty()
+        for (viewId in knownIds) {
+            val nodes = runCatching { root.findAccessibilityNodeInfosByViewId(viewId) }.getOrNull()
+                ?: continue
+            for (node in nodes) {
+                if (node.isFocused) continue
+                val text = node.text?.toString()?.trim()
+                if (!text.isNullOrEmpty()) return text
+            }
+        }
+        // Fallback: bounded search for an unfocused address-bar node by resource id name.
+        val queue = ArrayDeque<AccessibilityNodeInfo>(MAX_NODES_VISITED)
+        queue.addLast(root)
+        var visited = 0
+        while (queue.isNotEmpty() && visited < MAX_NODES_VISITED) {
+            val node = queue.removeFirst()
+            visited++
+            val resId = node.viewIdResourceName?.lowercase().orEmpty()
+            if (!node.isFocused &&
+                ("url" in resId || "location_bar" in resId || "omnibar" in resId || "address" in resId)
+            ) {
+                val text = node.text?.toString()?.trim()
+                if (!text.isNullOrEmpty() && '.' in text && !text.any { it.isWhitespace() }) {
+                    return text
+                }
+            }
+            val count = node.childCount
+            for (i in 0 until count) {
+                node.getChild(i)?.let { queue.addLast(it) }
+            }
+        }
+        return null
     }
 
     private fun collectBoundedNodeTexts(root: AccessibilityNodeInfo, out: MutableList<String>) {
@@ -514,7 +702,15 @@ class AppBlockerAccessibilityService : AccessibilityService() {
             val instance = activeInstance ?: return
             instance.mainHandler.post {
                 val current = activeInstance ?: return@post
-                val config = (current.application as FocryptApp).configRepository.getConfig()
+                val app = current.application as FocryptApp
+                val config = app.configRepository.getConfig()
+                DndController.sync(
+                    context = current,
+                    config = config,
+                    scheduleEvaluator = app.scheduleEvaluator,
+                    breakEvaluator = app.breakEvaluator,
+                )
+                FocryptNotificationListenerService.syncNow()
                 current.scheduleBoundaryTracking(config)
                 current.recheckCurrentForeground(resetDebounce = true)
             }

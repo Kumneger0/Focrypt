@@ -303,4 +303,102 @@ class BlockingDecisionEngineTest {
             engine.evaluate("com.example.reddit", null, config, afterExpiry),
         )
     }
+
+    @Test
+    fun blocksBrowserWebsitesInScheduleAndQuickLockAndRespectsBreaks() {
+        val engine = BlockingDecisionEngine(selfPackageName = selfPkg)
+        val nowMs = now.toInstant().toEpochMilli()
+        val siteSchedule = morningSchedule.copy(
+            blockedPackages = emptySet(),
+            blockedWebsites = setOf("youtube.com", "reddit.com"),
+            breakDurationMinutes = 5,
+            breakIntervalMinutes = 30,
+        )
+        val config = BlockerConfig(schedules = listOf(siteSchedule))
+
+        // Allowed URL in Chrome
+        assertEquals(
+            BlockDecision.Allowed(AllowReason.NOT_BLOCKED),
+            engine.evaluate(
+                ForegroundContext(packageName = "com.android.chrome", currentUrl = "https://wikipedia.org"),
+                config,
+                now,
+            ),
+        )
+
+        // Blocked URL in Chrome
+        val blockedSite = engine.evaluate(
+            ForegroundContext(packageName = "com.android.chrome", currentUrl = "https://m.youtube.com/watch?v=1"),
+            config,
+            now,
+        )
+        assertTrue(blockedSite is BlockDecision.Blocked)
+        assertEquals(BlockSource.USER_SCHEDULE, (blockedSite as BlockDecision.Blocked).source)
+        assertEquals("youtube.com", blockedSite.blockedWebsite)
+
+        // On break -> allowed
+        val onBreakConfig = config.copy(
+            breakStates = mapOf(
+                siteSchedule.id to ScheduleBreakState(
+                    activeBreakUntilEpochMs = nowMs + 5 * 60_000L,
+                    lastBreakEndedAtEpochMs = nowMs + 5 * 60_000L,
+                ),
+            ),
+        )
+        assertEquals(
+            BlockDecision.Allowed(AllowReason.ON_BREAK),
+            engine.evaluate(
+                ForegroundContext(packageName = "com.android.chrome", currentUrl = "https://youtube.com"),
+                onBreakConfig,
+                now,
+            ),
+        )
+
+        // Quick Lock website blocks even during schedule break
+        val qlConfig = onBreakConfig.copy(
+            quickLock = QuickLockSession(
+                blockedWebsites = setOf("youtube.com"),
+                endsAtEpochMs = nowMs + 30 * 60_000L,
+            ),
+        )
+        val qlBlocked = engine.evaluate(
+            ForegroundContext(packageName = "com.android.chrome", currentUrl = "https://youtube.com"),
+            qlConfig,
+            now,
+        )
+        assertTrue(qlBlocked is BlockDecision.Blocked)
+        assertEquals(BlockSource.QUICK_LOCK, (qlBlocked as BlockDecision.Blocked).source)
+        assertEquals("youtube.com", qlBlocked.blockedWebsite)
+    }
+
+    @Test
+    fun blocksAppWhenDailyUsageLimitIsReached() {
+        val engine = BlockingDecisionEngine(selfPackageName = selfPkg)
+        val rule = UsageLimitRule(
+            id = "yt-cap",
+            name = "YouTube Cap",
+            enabled = true,
+            targetPackages = setOf("com.example.youtube"),
+            dailyTimeLimitMinutes = 20,
+        )
+        val config = BlockerConfig(usageLimits = listOf(rule))
+
+        val allowed = engine.evaluate(
+            context = ForegroundContext(packageName = "com.example.youtube"),
+            config = config,
+            now = now,
+            usageByPackage = mapOf("com.example.youtube" to PackageUsageToday(foregroundMs = 10 * 60_000L, launchCount = 1)),
+        )
+        assertEquals(BlockDecision.Allowed(AllowReason.NO_ACTIVE_SCHEDULE), allowed)
+
+        val blocked = engine.evaluate(
+            context = ForegroundContext(packageName = "com.example.youtube"),
+            config = config,
+            now = now,
+            usageByPackage = mapOf("com.example.youtube" to PackageUsageToday(foregroundMs = 20 * 60_000L, launchCount = 2)),
+        )
+        assertTrue(blocked is BlockDecision.Blocked)
+        assertEquals(BlockSource.USAGE_LIMIT, (blocked as BlockDecision.Blocked).source)
+        assertEquals(listOf("yt-cap"), blocked.exceededUsageRules.map { it.id })
+    }
 }
