@@ -7,7 +7,7 @@ A minimal, lightweight native Android app blocker built with Kotlin and Android 
 Focrypt keeps pure domain logic, local persistence, Device Policy control, accessibility foreground detection, and UI separate without heavy frameworks or background polling:
 
 - **Domain (`app/src/main/java/com/focrypt/app/domain/`)** — Pure Kotlin + `java.time` / `javax.crypto` (zero Android imports):
-  - `BlockSchedule`: Schedule model (`id`, `name`, `enabled`, `daysOfWeek`, `startMinuteOfDay`, `endMinuteOfDay`, per-schedule `blockedPackages`, optional `breakDurationMinutes` & `breakIntervalMinutes`), overnight/all-day classification, and formatting helpers.
+  - `BlockSchedule`: Schedule model (`id`, `name`, `enabled`, `daysOfWeek`, `startMinuteOfDay`, `endMinuteOfDay`, per-schedule `blockedPackages`, optional `breakDurationMinutes` & `breakIntervalMinutes` capped at `1/3` of the interval), overnight/all-day classification, and formatting helpers.
   - `BlockerConfig`, `TamperConfig`, & `ScheduleBreakState`: Immutable configuration snapshot (`schedules`, `tamperConfig`, `breakStates`).
   - `ScheduleEvaluator`: Evaluates same-day (`[start, end)`), overnight (spanning midnight onto `today.minus(1)`), and 24-hour schedules in the device's `ZonedDateTime` (handles time zone changes and DST transitions automatically) and resolves `currentWindowStart(...)` for each occurrence.
   - `BreakEvaluator`: Evaluates per-schedule and combined scheduled breaks (`"Take Xm break every Ym"`), computing `Disabled`, `OnBreak`, `Available`, or `Cooldown` against the current schedule window start or last break end.
@@ -47,7 +47,7 @@ Focrypt keeps pure domain logic, local persistence, Device Policy control, acces
 Requirements: OpenJDK 17, Android SDK (`ANDROID_HOME` configured), and the included Gradle Wrapper (`Gradle 9.4.0`, AGP `9.1.0`).
 
 ```bash
-# Run JVM unit tests (34 tests)
+# Run JVM unit tests (36 tests)
 ./gradlew testDebugUnitTest
 
 # Build minified release APK (signed with debug key for local verification)
@@ -77,8 +77,8 @@ Focrypt declares **no runtime permissions** and **no internet permission**.
 
 ## Measured Results (Verified)
 
-- **Release APK:** [app-release.apk](file:///home/kumneger/projects/side-projects/Focrypt/app/build/outputs/apk/release/app-release.apk) — **838,130 bytes (~819 KB)** (well under 10 MB).
-- **JVM Unit Tests (`./gradlew testDebugUnitTest`):** **34 / 34 passing** (`ConfigSerializerTest`: 8, `ScheduleEvaluatorTest`: 8, `BlockingDecisionEngineTest`: 5, `BreakEvaluatorTest`: 5, `PasscodeHasherTest`: 4, `PasswordTamperPolicyTest`: 4).
+- **Release APK:** [app-release.apk](file:///home/kumneger/projects/side-projects/Focrypt/app/build/outputs/apk/release/app-release.apk) — **839,738 bytes (~820 KB)** (well under 10 MB).
+- **JVM Unit Tests (`./gradlew testDebugUnitTest`):** **36 / 36 passing** (`ConfigSerializerTest`: 9, `ScheduleEvaluatorTest`: 8, `BreakEvaluatorTest`: 6, `BlockingDecisionEngineTest`: 5, `PasscodeHasherTest`: 4, `PasswordTamperPolicyTest`: 4).
 - **Device Verification:** Tested on a physical **Samsung Galaxy A04e (`SM-A042F`, Android 14 / SDK 34, One UI 6.1, serial `R8YW50S0DPR`)**:
   - **Two-Screen Home + Settings UI & Tamper-Guarded Restore:** Verified clean Home screen (`btnSettings`, compact status card, empty state) navigating to `SettingsActivity` with Protection & Permissions, Tamper Protection, and Backup & Restore (`btnExportBackup`, `btnRestoreBackup`); verified enabling Tamper Protection (`1234`) from `SettingsActivity`, verified tapping **Restore Backup** while locked opened `PasscodeVerifyDialog`, and verified disabling Tamper Protection (`1234`) cleanly returned to `MainActivity` with zero crashes.
   - **Multi-Schedule App Scoping & Per-Schedule Breaks:** Created Schedule 1 (Calculator + `1m break every 1m`) and Schedule 2 (Clock + no breaks), both active simultaneously:

@@ -221,4 +221,51 @@ class ConfigSerializerTest {
         val restored = (parsed as BackupParseResult.Success).schedules.single()
         assertEquals(setOf("com.example.legacy"), restored.blockedPackages)
     }
+
+    @Test
+    fun breaksExceedingOneThirdRatioFallBackToDisabledOnDeserializeAndRestore() {
+        val overLimitJson = """
+            {
+              "schemaVersion": 4,
+              "schedules": [
+                {
+                  "id": "over-limit",
+                  "name": "Over Limit",
+                  "enabled": true,
+                  "daysOfWeek": ["MONDAY"],
+                  "startMinuteOfDay": 540,
+                  "endMinuteOfDay": 1020,
+                  "breakDurationMinutes": 15,
+                  "breakIntervalMinutes": 30
+                },
+                {
+                  "id": "too-short-interval",
+                  "name": "Short Interval",
+                  "enabled": true,
+                  "daysOfWeek": ["TUESDAY"],
+                  "startMinuteOfDay": 540,
+                  "endMinuteOfDay": 1020,
+                  "breakDurationMinutes": 1,
+                  "breakIntervalMinutes": 2
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val config = ConfigSerializer.deserialize(overLimitJson)
+        assertEquals(2, config.schedules.size)
+        assertEquals(0, config.schedules[0].breakDurationMinutes)
+        assertEquals(0, config.schedules[0].breakIntervalMinutes)
+        assertEquals(0, config.schedules[1].breakDurationMinutes)
+        assertEquals(0, config.schedules[1].breakIntervalMinutes)
+
+        val backup = ConfigSerializer.deserializeBackup(overLimitJson)
+        assertTrue(backup is BackupParseResult.Success)
+        val restored = (backup as BackupParseResult.Success).schedules
+        assertEquals(2, restored.size)
+        assertEquals(0, restored[0].breakDurationMinutes)
+        assertEquals(0, restored[0].breakIntervalMinutes)
+        assertEquals(0, restored[1].breakDurationMinutes)
+        assertEquals(0, restored[1].breakIntervalMinutes)
+    }
 }

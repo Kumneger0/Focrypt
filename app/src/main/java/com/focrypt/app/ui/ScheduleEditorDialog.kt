@@ -234,8 +234,18 @@ class ScheduleEditorDialog : DialogFragment() {
                 if (parsedDur == null ||
                     parsedInt == null ||
                     parsedDur !in 1..BlockSchedule.MAX_BREAK_DURATION_MINUTES ||
-                    parsedInt !in 1..BlockSchedule.MAX_BREAK_INTERVAL_MINUTES
+                    parsedInt !in BlockSchedule.MIN_BREAK_INTERVAL_MINUTES..BlockSchedule.MAX_BREAK_INTERVAL_MINUTES
                 ) {
+                    breakErrorText.setText(R.string.editor_break_error)
+                    breakErrorText.visibility = View.VISIBLE
+                    return@setOnClickListener
+                }
+                if (!BlockSchedule.isValidBreakRule(parsedDur, parsedInt)) {
+                    breakErrorText.text = getString(
+                        R.string.editor_break_ratio_error_format,
+                        BlockSchedule.maxBreakDurationForInterval(parsedInt),
+                        parsedInt,
+                    )
                     breakErrorText.visibility = View.VISIBLE
                     return@setOnClickListener
                 }

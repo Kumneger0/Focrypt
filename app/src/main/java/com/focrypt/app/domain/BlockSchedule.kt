@@ -27,11 +27,15 @@ data class BlockSchedule(
             "Break settings must be non-negative"
         }
         if (breakDurationMinutes > 0 || breakIntervalMinutes > 0) {
+            require(breakIntervalMinutes in MIN_BREAK_INTERVAL_MINUTES..MAX_BREAK_INTERVAL_MINUTES) {
+                "breakIntervalMinutes must be in $MIN_BREAK_INTERVAL_MINUTES..$MAX_BREAK_INTERVAL_MINUTES, got $breakIntervalMinutes"
+            }
             require(breakDurationMinutes in 1..MAX_BREAK_DURATION_MINUTES) {
                 "breakDurationMinutes must be in 1..$MAX_BREAK_DURATION_MINUTES, got $breakDurationMinutes"
             }
-            require(breakIntervalMinutes in 1..MAX_BREAK_INTERVAL_MINUTES) {
-                "breakIntervalMinutes must be in 1..$MAX_BREAK_INTERVAL_MINUTES, got $breakIntervalMinutes"
+            val maxAllowed = maxBreakDurationForInterval(breakIntervalMinutes)
+            require(breakDurationMinutes <= maxAllowed) {
+                "breakDurationMinutes ($breakDurationMinutes) must not exceed 1/$MAX_BREAK_RATIO_DENOMINATOR of breakIntervalMinutes ($breakIntervalMinutes), max $maxAllowed"
             }
         }
     }
@@ -78,7 +82,21 @@ data class BlockSchedule(
     companion object {
         const val MINUTES_PER_DAY = 24 * 60
         const val MAX_BREAK_DURATION_MINUTES = 180
+        const val MIN_BREAK_INTERVAL_MINUTES = 3
         const val MAX_BREAK_INTERVAL_MINUTES = 1440
+        const val MAX_BREAK_RATIO_DENOMINATOR = 3
+
+        fun maxBreakDurationForInterval(intervalMinutes: Int): Int {
+            if (intervalMinutes < MIN_BREAK_INTERVAL_MINUTES) return 0
+            return minOf(MAX_BREAK_DURATION_MINUTES, intervalMinutes / MAX_BREAK_RATIO_DENOMINATOR)
+        }
+
+        fun isValidBreakRule(durationMinutes: Int, intervalMinutes: Int): Boolean {
+            if (intervalMinutes !in MIN_BREAK_INTERVAL_MINUTES..MAX_BREAK_INTERVAL_MINUTES) {
+                return false
+            }
+            return durationMinutes in 1..maxBreakDurationForInterval(intervalMinutes)
+        }
 
         val WEEKDAYS: Set<DayOfWeek> = setOf(
             DayOfWeek.MONDAY,

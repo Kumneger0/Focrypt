@@ -230,8 +230,7 @@ object ConfigSerializer {
 
         val rawDuration = obj.optInt(KEY_BREAK_DURATION, 0)
         val rawInterval = obj.optInt(KEY_BREAK_INTERVAL, 0)
-        val validBreaks = rawDuration in 1..BlockSchedule.MAX_BREAK_DURATION_MINUTES &&
-            rawInterval in 1..BlockSchedule.MAX_BREAK_INTERVAL_MINUTES
+        val validBreaks = BlockSchedule.isValidBreakRule(rawDuration, rawInterval)
         val breakDuration = if (validBreaks) rawDuration else 0
         val breakInterval = if (validBreaks) rawInterval else 0
 

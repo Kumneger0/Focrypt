@@ -1,6 +1,8 @@
 package com.focrypt.app.domain
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.DayOfWeek
@@ -175,6 +177,55 @@ class BreakEvaluatorTest {
         assertEquals("33m", formatMinutesCeil(33 * 60_000L))
         assertEquals("1h", formatMinutesCeil(60 * 60_000L))
         assertEquals("1h 15m", formatMinutesCeil(75 * 60_000L))
+    }
+
+    @Test
+    fun breakRuleEnforcesMaxOneThirdRatio() {
+        assertEquals(0, BlockSchedule.maxBreakDurationForInterval(2))
+        assertEquals(1, BlockSchedule.maxBreakDurationForInterval(3))
+        assertEquals(1, BlockSchedule.maxBreakDurationForInterval(5))
+        assertEquals(10, BlockSchedule.maxBreakDurationForInterval(30))
+        assertEquals(20, BlockSchedule.maxBreakDurationForInterval(60))
+        assertEquals(180, BlockSchedule.maxBreakDurationForInterval(540))
+        assertEquals(180, BlockSchedule.maxBreakDurationForInterval(1440))
+
+        // Valid boundaries
+        val validCases = listOf(0 to 0, 1 to 3, 10 to 30, 20 to 60, 180 to 540, 180 to 1440)
+        for ((dur, interval) in validCases) {
+            if (dur > 0) {
+                assertTrue("Expected $dur/$interval to be valid", BlockSchedule.isValidBreakRule(dur, interval))
+            }
+            val schedule = BlockSchedule(
+                id = "valid-$dur-$interval",
+                name = "Valid",
+                enabled = true,
+                daysOfWeek = setOf(DayOfWeek.MONDAY),
+                startMinuteOfDay = 9 * 60,
+                endMinuteOfDay = 17 * 60,
+                breakDurationMinutes = dur,
+                breakIntervalMinutes = interval,
+            )
+            assertEquals(dur, schedule.breakDurationMinutes)
+            assertEquals(interval, schedule.breakIntervalMinutes)
+        }
+
+        // Invalid ratios and intervals
+        val invalidCases = listOf(11 to 30, 15 to 30, 1 to 2, 2 to 5, 181 to 600, 10 to 0, 0 to 30)
+        for ((dur, interval) in invalidCases) {
+            assertFalse("Expected $dur/$interval to be invalid", BlockSchedule.isValidBreakRule(dur, interval))
+            assertThrows(IllegalArgumentException::class.java) {
+                BlockSchedule(
+                    id = "invalid-$dur-$interval",
+                    name = "Invalid",
+                    enabled = true,
+                    daysOfWeek = setOf(DayOfWeek.MONDAY),
+                    startMinuteOfDay = 9 * 60,
+                    endMinuteOfDay = 17 * 60,
+                    breakDurationMinutes = dur,
+                    breakIntervalMinutes = interval,
+                )
+            }
+        }
     }
 
     private fun atUtc(year: Int, month: Int, day: Int, hour: Int, minute: Int): ZonedDateTime {
