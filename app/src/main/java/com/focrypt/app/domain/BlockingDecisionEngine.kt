@@ -73,20 +73,31 @@ class BlockingDecisionEngine(
         tamperPolicy.evaluateTamperBlock(context, config, active, nowEpochMs)?.let { return it }
 
         val quickLock = config.quickLock
-        if (quickLock != null && quickLock.isActive(nowEpochMs) && packageName in quickLock.blockedPackages) {
-            return BlockDecision.Blocked(
-                packageName = packageName,
-                activeSchedules = emptyList(),
-                source = BlockSource.QUICK_LOCK,
-                quickLockEndsAtEpochMs = quickLock.endsAtEpochMs,
-            )
+        if (quickLock != null && quickLock.isActive(nowEpochMs)) {
+            val isTarget = when (quickLock.blockMode) {
+                BlockMode.BLOCKLIST -> packageName in quickLock.blockedPackages
+                BlockMode.ALLOWLIST -> packageName !in quickLock.blockedPackages
+            }
+            if (isTarget) {
+                return BlockDecision.Blocked(
+                    packageName = packageName,
+                    activeSchedules = emptyList(),
+                    source = BlockSource.QUICK_LOCK,
+                    quickLockEndsAtEpochMs = quickLock.endsAtEpochMs,
+                )
+            }
         }
 
         if (active.isEmpty()) {
             return BlockDecision.Allowed(AllowReason.NO_ACTIVE_SCHEDULE)
         }
 
-        val matchingForPackage = active.filter { packageName in it.blockedPackages }
+        val matchingForPackage = active.filter { schedule ->
+            when (schedule.blockMode) {
+                BlockMode.BLOCKLIST -> packageName in schedule.blockedPackages
+                BlockMode.ALLOWLIST -> packageName !in schedule.blockedPackages
+            }
+        }
         if (matchingForPackage.isEmpty()) {
             return BlockDecision.Allowed(AllowReason.NOT_BLOCKED)
         }

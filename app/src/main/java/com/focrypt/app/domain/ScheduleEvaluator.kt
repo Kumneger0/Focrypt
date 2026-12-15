@@ -86,7 +86,12 @@ class ScheduleEvaluator {
         var earliest: ZonedDateTime? = null
 
         for (schedule in schedules) {
-            if (!schedule.enabled || schedule.daysOfWeek.isEmpty() || schedule.blockedPackages.isEmpty()) {
+            if (!schedule.enabled || schedule.daysOfWeek.isEmpty()) {
+                continue
+            }
+            // In BLOCKLIST mode, empty package list means nothing to block — skip.
+            // In ALLOWLIST mode, empty allowed list means block everything — still track.
+            if (schedule.blockMode == BlockMode.BLOCKLIST && schedule.blockedPackages.isEmpty()) {
                 continue
             }
             val startTime = LocalTime.of(

@@ -13,13 +13,20 @@ object ScheduleTighteningChecker {
 
     /**
      * Returns true if [updated] is at least as strict as [existing] in every dimension
-     * (enabled state, blocked apps, active days, covered time window, and break rules).
+     * (enabled state, blocked/allowed apps, active days, covered time window, and break rules).
+     *
+     * In BLOCKLIST mode, tightening means blocking MORE apps (superset).
+     * In ALLOWLIST mode, tightening means allowing FEWER apps (subset).
      */
     fun isStrictTighteningEdit(existing: BlockSchedule, updated: BlockSchedule): Boolean {
         if (existing.enabled && !updated.enabled) {
             return false
         }
-        if (!updated.blockedPackages.containsAll(existing.blockedPackages)) {
+        val packagesTighten = when (updated.blockMode) {
+            BlockMode.BLOCKLIST -> updated.blockedPackages.containsAll(existing.blockedPackages)
+            BlockMode.ALLOWLIST -> existing.blockedPackages.containsAll(updated.blockedPackages)
+        }
+        if (!packagesTighten) {
             return false
         }
         if (!updated.daysOfWeek.containsAll(existing.daysOfWeek)) {

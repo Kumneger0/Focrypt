@@ -20,6 +20,7 @@ import androidx.fragment.app.DialogFragment
 import com.focrypt.app.FocryptApp
 import com.focrypt.app.R
 import com.focrypt.app.data.InstalledAppsRepository
+import com.focrypt.app.domain.BlockMode
 import com.focrypt.app.domain.BlockSchedule
 import com.focrypt.app.domain.ScheduleTighteningChecker
 import java.time.DayOfWeek
@@ -40,6 +41,7 @@ class ScheduleEditorDialog : DialogFragment() {
     private var initialBreakIntervalText: String = DEFAULT_BREAK_INTERVAL_TEXT
     private val selectedDays = LinkedHashSet<DayOfWeek>()
     private val selectedPackages = LinkedHashSet<String>()
+    private var blockMode: BlockMode = BlockMode.BLOCKLIST
 
     private lateinit var nameInput: EditText
     private lateinit var btnStartTime: Button
@@ -47,6 +49,7 @@ class ScheduleEditorDialog : DialogFragment() {
     private lateinit var previewText: TextView
     private lateinit var daysErrorText: TextView
     private lateinit var scheduleAppsSummary: TextView
+    private lateinit var checkAllowOnlyApps: CheckBox
     private lateinit var checkAllowBreaks: CheckBox
     private lateinit var breakInputsContainer: LinearLayout
     private lateinit var editBreakDuration: EditText
@@ -92,6 +95,7 @@ class ScheduleEditorDialog : DialogFragment() {
                 runCatching { DayOfWeek.valueOf(dayName) }.getOrNull()?.let { selectedDays.add(it) }
             }
             selectedPackages.addAll(savedInstanceState.getStringArrayList(STATE_PACKAGES).orEmpty())
+            blockMode = BlockMode.valueOf(savedInstanceState.getString(STATE_BLOCK_MODE, BlockMode.BLOCKLIST.name))
         } else {
             val args = arguments
             val existingId = args?.getString(ARG_ID)
@@ -111,6 +115,7 @@ class ScheduleEditorDialog : DialogFragment() {
                     runCatching { DayOfWeek.valueOf(dayName) }.getOrNull()?.let { selectedDays.add(it) }
                 }
                 selectedPackages.addAll(args.getStringArrayList(ARG_BLOCKED_PACKAGES).orEmpty())
+                blockMode = BlockMode.valueOf(args.getString(ARG_BLOCK_MODE, BlockMode.BLOCKLIST.name))
             } else {
                 isEditing = false
                 scheduleId = UUID.randomUUID().toString()
@@ -143,6 +148,7 @@ class ScheduleEditorDialog : DialogFragment() {
         )
         outState.putStringArrayList(STATE_DAYS, ArrayList(selectedDays.map { it.name }))
         outState.putStringArrayList(STATE_PACKAGES, ArrayList(selectedPackages))
+        outState.putString(STATE_BLOCK_MODE, blockMode.name)
     }
 
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
@@ -155,6 +161,11 @@ class ScheduleEditorDialog : DialogFragment() {
         previewText = view.findViewById(R.id.schedulePreviewText)
         daysErrorText = view.findViewById(R.id.daysErrorText)
         scheduleAppsSummary = view.findViewById(R.id.scheduleAppsSummary)
+        checkAllowOnlyApps = view.findViewById(R.id.checkAllowOnlyApps)
+        checkAllowOnlyApps.isChecked = blockMode == BlockMode.ALLOWLIST
+        checkAllowOnlyApps.setOnCheckedChangeListener { _, isChecked ->
+            blockMode = if (isChecked) BlockMode.ALLOWLIST else BlockMode.BLOCKLIST
+        }
         val btnSelectScheduleApps: Button = view.findViewById(R.id.btnSelectScheduleApps)
         checkAllowBreaks = view.findViewById(R.id.checkAllowBreaks)
         breakInputsContainer = view.findViewById(R.id.breakInputsContainer)
@@ -322,6 +333,7 @@ class ScheduleEditorDialog : DialogFragment() {
             startMinuteOfDay = startMinuteOfDay,
             endMinuteOfDay = endMinuteOfDay,
             blockedPackages = selectedPackages.toSet(),
+            blockMode = blockMode,
             breakDurationMinutes = breakDuration,
             breakIntervalMinutes = breakInterval,
         )
@@ -342,6 +354,7 @@ class ScheduleEditorDialog : DialogFragment() {
             startMinuteOfDay = args.getInt(ARG_START_MINUTE, DEFAULT_START_MINUTE),
             endMinuteOfDay = args.getInt(ARG_END_MINUTE, DEFAULT_END_MINUTE),
             blockedPackages = args.getStringArrayList(ARG_BLOCKED_PACKAGES).orEmpty().toSet(),
+            blockMode = BlockMode.valueOf(args.getString(ARG_BLOCK_MODE, BlockMode.BLOCKLIST.name)),
             breakDurationMinutes = args.getInt(ARG_BREAK_DURATION, 0),
             breakIntervalMinutes = args.getInt(ARG_BREAK_INTERVAL, 0),
         )
@@ -468,6 +481,7 @@ class ScheduleEditorDialog : DialogFragment() {
         private const val ARG_BREAK_INTERVAL = "arg_break_interval"
         private const val ARG_DAYS = "arg_days"
         private const val ARG_BLOCKED_PACKAGES = "arg_blocked_packages"
+        private const val ARG_BLOCK_MODE = "arg_block_mode"
         private const val ARG_REQUIRE_PASSCODE_ON_WEAKEN = "arg_require_passcode_on_weaken"
 
         private const val REQ_CONFIRM_WEAKEN_SAVE = "req_confirm_weaken_save"
@@ -483,6 +497,7 @@ class ScheduleEditorDialog : DialogFragment() {
         private const val STATE_BREAK_INTERVAL_TEXT = "state_break_interval_text"
         private const val STATE_DAYS = "state_days"
         private const val STATE_PACKAGES = "state_packages"
+        private const val STATE_BLOCK_MODE = "state_block_mode"
 
         fun newInstance(
             existing: BlockSchedule?,
@@ -500,6 +515,7 @@ class ScheduleEditorDialog : DialogFragment() {
                     putInt(ARG_BREAK_INTERVAL, existing.breakIntervalMinutes)
                     putStringArrayList(ARG_DAYS, ArrayList(existing.daysOfWeek.map { it.name }))
                     putStringArrayList(ARG_BLOCKED_PACKAGES, ArrayList(existing.blockedPackages))
+                    putString(ARG_BLOCK_MODE, existing.blockMode.name)
                     putBoolean(ARG_REQUIRE_PASSCODE_ON_WEAKEN, requirePasscodeOnWeaken)
                 }
             }

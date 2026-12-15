@@ -4,6 +4,11 @@ import java.time.DayOfWeek
 import java.time.format.TextStyle
 import java.util.Locale
 
+enum class BlockMode {
+    BLOCKLIST,
+    ALLOWLIST,
+}
+
 data class BlockSchedule(
     val id: String,
     val name: String,
@@ -12,6 +17,7 @@ data class BlockSchedule(
     val startMinuteOfDay: Int,
     val endMinuteOfDay: Int,
     val blockedPackages: Set<String> = emptySet(),
+    val blockMode: BlockMode = BlockMode.BLOCKLIST,
     val breakDurationMinutes: Int = 0,
     val breakIntervalMinutes: Int = 0,
 ) {

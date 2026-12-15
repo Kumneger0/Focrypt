@@ -14,6 +14,7 @@ import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.RecyclerView
 import com.focrypt.app.R
 import com.focrypt.app.data.InstalledAppsRepository
+import com.focrypt.app.domain.BlockMode
 import com.focrypt.app.domain.BlockSchedule
 import com.focrypt.app.domain.BreakStatus
 import com.focrypt.app.domain.formatMinutesCeil
@@ -125,10 +126,14 @@ class ScheduleAdapter(
                 val preview = labels.take(2).joinToString(", ")
                 val extra = labels.size - 2
                 val appWord = if (labels.size == 1) "app" else "apps"
+                val modePrefix = when (schedule.blockMode) {
+                    BlockMode.BLOCKLIST -> "Block"
+                    BlockMode.ALLOWLIST -> "Allow"
+                }
                 appsSummaryText.text = if (extra > 0) {
-                    "${labels.size} $appWord · $preview, +$extra"
+                    "$modePrefix ${labels.size} $appWord · $preview, +$extra"
                 } else {
-                    "${labels.size} $appWord · $preview"
+                    "$modePrefix ${labels.size} $appWord · $preview"
                 }
             }
 

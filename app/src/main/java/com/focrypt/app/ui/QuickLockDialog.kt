@@ -5,6 +5,7 @@ import android.app.Dialog
 import android.os.Bundle
 import android.view.View
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
@@ -13,16 +14,19 @@ import androidx.fragment.app.DialogFragment
 import com.focrypt.app.FocryptApp
 import com.focrypt.app.R
 import com.focrypt.app.data.InstalledAppsRepository
+import com.focrypt.app.domain.BlockMode
 import com.focrypt.app.domain.QuickLockSession
 
 class QuickLockDialog : DialogFragment() {
 
     private var initialMinutesText: String = DEFAULT_MINUTES_TEXT
     private val selectedPackages = LinkedHashSet<String>()
+    private var blockMode: BlockMode = BlockMode.BLOCKLIST
 
     private lateinit var editQuickLockMinutes: EditText
     private lateinit var quickLockAppsSummary: TextView
     private lateinit var quickLockErrorText: TextView
+    private lateinit var checkAllowOnlyApps: CheckBox
 
     private val appPickerLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -66,6 +70,11 @@ class QuickLockDialog : DialogFragment() {
 
         editQuickLockMinutes = view.findViewById(R.id.editQuickLockMinutes)
         quickLockAppsSummary = view.findViewById(R.id.quickLockAppsSummary)
+        checkAllowOnlyApps = view.findViewById(R.id.checkAllowOnlyApps)
+        checkAllowOnlyApps.isChecked = blockMode == BlockMode.ALLOWLIST
+        checkAllowOnlyApps.setOnCheckedChangeListener { _, isChecked ->
+            blockMode = if (isChecked) BlockMode.ALLOWLIST else BlockMode.BLOCKLIST
+        }
         quickLockErrorText = view.findViewById(R.id.quickLockErrorText)
 
         editQuickLockMinutes.setText(initialMinutesText)
@@ -109,7 +118,7 @@ class QuickLockDialog : DialogFragment() {
             quickLockErrorText.visibility = View.GONE
             (requireActivity().application as FocryptApp)
                 .configRepository
-                .startQuickLock(selectedPackages, minutes)
+                .startQuickLock(selectedPackages, blockMode, minutes)
             dismiss()
         }
 

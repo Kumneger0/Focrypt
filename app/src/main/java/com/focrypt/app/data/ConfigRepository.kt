@@ -2,6 +2,7 @@ package com.focrypt.app.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.focrypt.app.domain.BlockMode
 import com.focrypt.app.domain.BlockSchedule
 import com.focrypt.app.domain.BlockerConfig
 import com.focrypt.app.domain.PasscodeHasher
@@ -192,10 +193,11 @@ class ConfigRepository(context: Context) {
 
     fun startQuickLock(
         blockedPackages: Set<String>,
+        blockMode: BlockMode = BlockMode.BLOCKLIST,
         durationMinutes: Int,
         nowEpochMs: Long = System.currentTimeMillis(),
     ): BlockerConfig {
-        if (blockedPackages.isEmpty() ||
+        if (blockMode == BlockMode.BLOCKLIST && blockedPackages.isEmpty() ||
             durationMinutes !in QuickLockSession.MIN_DURATION_MINUTES..QuickLockSession.MAX_DURATION_MINUTES
         ) {
             return getConfig()
@@ -205,6 +207,7 @@ class ConfigRepository(context: Context) {
             current.copy(
                 quickLock = QuickLockSession(
                     blockedPackages = blockedPackages.toSet(),
+                    blockMode = blockMode,
                     endsAtEpochMs = endsAtMs,
                 ),
             )

@@ -18,6 +18,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.focrypt.app.FocryptApp
 import com.focrypt.app.R
 import com.focrypt.app.admin.SystemSecurityStatusHelper
+import com.focrypt.app.domain.BlockMode
 import com.focrypt.app.domain.BlockSchedule
 import com.focrypt.app.domain.BlockerConfig
 import com.focrypt.app.domain.BreakStatus
@@ -324,8 +325,18 @@ class MainActivity : AppCompatActivity() {
         btnEndBreakMain.visibility = View.GONE
         statusCard.visibility = View.VISIBLE
         setHeaderStatus(getString(R.string.app_subtitle), R.color.text_muted)
-        val readySchedules = config.schedules.filter { it.enabled && it.blockedPackages.isNotEmpty() }
-        val activeWithApps = activeSchedules.filter { it.blockedPackages.isNotEmpty() }
+        val readySchedules = config.schedules.filter { schedule ->
+            schedule.enabled && when (schedule.blockMode) {
+                BlockMode.BLOCKLIST -> schedule.blockedPackages.isNotEmpty()
+                BlockMode.ALLOWLIST -> true
+            }
+        }
+        val activeWithApps = activeSchedules.filter { schedule ->
+            when (schedule.blockMode) {
+                BlockMode.BLOCKLIST -> schedule.blockedPackages.isNotEmpty()
+                BlockMode.ALLOWLIST -> true
+            }
+        }
         val nowMs = System.currentTimeMillis()
         val activeQuickLock = config.quickLock?.takeIf { it.isActive(nowMs) }
 
@@ -451,8 +462,13 @@ class MainActivity : AppCompatActivity() {
         val nowMs = System.currentTimeMillis()
         val activeQuickLock = config.quickLock?.takeIf { it.isActive(nowMs) }
         if (activeQuickLock != null) {
+            val modeLabel = when (activeQuickLock.blockMode) {
+                BlockMode.BLOCKLIST -> getString(R.string.quick_lock_mode_block)
+                BlockMode.ALLOWLIST -> getString(R.string.quick_lock_mode_allow)
+            }
             quickLockStatusText.text = getString(
-                R.string.quick_lock_active_format,
+                R.string.quick_lock_active_format_with_mode,
+                modeLabel,
                 activeQuickLock.blockedPackages.size,
                 formatMinutesCeil(activeQuickLock.remainingMs(nowMs)),
             )

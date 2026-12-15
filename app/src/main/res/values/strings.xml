@@ -34,6 +34,9 @@
     <string name="quick_lock_title">Quick Focus Lock</string>
     <string name="quick_lock_idle">Lock distracting apps on demand</string>
     <string name="quick_lock_active_format">Locking %1$d app(s) · %2$s left</string>
+    <string name="quick_lock_active_format_with_mode">%1$s %2$d app(s) · %3$s left</string>
+    <string name="quick_lock_mode_block">Block</string>
+    <string name="quick_lock_mode_allow">Allow</string>
     <string name="btn_start_quick_lock">Start</string>
     <string name="btn_stop_quick_lock">Stop Lock</string>
     <string name="quick_lock_dialog_title">Quick Focus Lock</string>
@@ -97,6 +100,8 @@
     <string name="editor_apps_label">Apps blocked by this schedule</string>
     <string name="editor_apps_none">No apps selected yet</string>
     <string name="editor_select_apps">Select Apps</string>
+    <string name="editor_block_mode_label">App mode</string>
+    <string name="editor_allow_only_apps">Allow only these apps (block everything else)</string>
     <string name="editor_allow_breaks">Allow scheduled breaks</string>
     <string name="editor_break_duration_label">Break (min)</string>
     <string name="editor_break_interval_label">Every (min)</string>

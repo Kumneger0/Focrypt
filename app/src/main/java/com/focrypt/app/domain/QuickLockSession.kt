@@ -2,10 +2,16 @@ package com.focrypt.app.domain
 
 data class QuickLockSession(
     val blockedPackages: Set<String> = emptySet(),
+    val blockMode: BlockMode = BlockMode.BLOCKLIST,
     val endsAtEpochMs: Long = 0L,
 ) {
     fun isActive(nowEpochMs: Long): Boolean {
-        return blockedPackages.isNotEmpty() && endsAtEpochMs > nowEpochMs
+        if (endsAtEpochMs <= nowEpochMs) return false
+        val hasPackages = when (blockMode) {
+            BlockMode.BLOCKLIST -> blockedPackages.isNotEmpty()
+            BlockMode.ALLOWLIST -> true
+        }
+        return hasPackages
     }
 
     fun remainingMs(nowEpochMs: Long): Long {

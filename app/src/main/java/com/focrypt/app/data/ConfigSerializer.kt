@@ -1,5 +1,6 @@
 package com.focrypt.app.data
 
+import com.focrypt.app.domain.BlockMode
 import com.focrypt.app.domain.BlockSchedule
 import com.focrypt.app.domain.BlockerConfig
 import com.focrypt.app.domain.QuickLockSession
@@ -21,6 +22,7 @@ object ConfigSerializer {
     private const val KEY_SCHEMA_VERSION = "schemaVersion"
     private const val KEY_BACKUP_FORMAT = "backupFormat"
     private const val KEY_BLOCKED_PACKAGES = "blockedPackages"
+    private const val KEY_BLOCK_MODE = "blockMode"
     private const val KEY_SCHEDULES = "schedules"
     private const val KEY_TAMPER = "tamper"
     private const val KEY_BREAK_STATES = "breakStates"
@@ -80,13 +82,16 @@ object ConfigSerializer {
         root.put(KEY_BREAK_STATES, breakStatesObj)
 
         val quickLock = config.quickLock
-        if (quickLock != null && quickLock.blockedPackages.isNotEmpty() && quickLock.endsAtEpochMs > 0L) {
+        if (quickLock != null && quickLock.endsAtEpochMs > 0L &&
+            (quickLock.blockMode == BlockMode.ALLOWLIST || quickLock.blockedPackages.isNotEmpty())
+        ) {
             val quickLockObj = JSONObject()
             val pkgsArray = JSONArray()
             for (pkg in quickLock.blockedPackages) {
                 if (pkg.isNotBlank()) pkgsArray.put(pkg)
             }
             quickLockObj.put(KEY_BLOCKED_PACKAGES, pkgsArray)
+            quickLockObj.put(KEY_BLOCK_MODE, quickLock.blockMode.name)
             quickLockObj.put(KEY_QUICK_LOCK_ENDS_AT, quickLock.endsAtEpochMs)
             root.put(KEY_QUICK_LOCK, quickLockObj)
         }
@@ -186,6 +191,7 @@ object ConfigSerializer {
                 }
             }
             obj.put(KEY_BLOCKED_PACKAGES, packagesArray)
+            obj.put(KEY_BLOCK_MODE, schedule.blockMode.name)
 
             obj.put(KEY_BREAK_DURATION, schedule.breakDurationMinutes)
             obj.put(KEY_BREAK_INTERVAL, schedule.breakIntervalMinutes)
@@ -241,9 +247,15 @@ object ConfigSerializer {
     private fun parseQuickLock(obj: JSONObject?): QuickLockSession? {
         if (obj == null) return null
         val packages = parseStringSet(obj.optJSONArray(KEY_BLOCKED_PACKAGES))
+        val blockMode = BlockMode.valueOf(obj.optString(KEY_BLOCK_MODE, BlockMode.BLOCKLIST.name))
         val endsAt = obj.optLong(KEY_QUICK_LOCK_ENDS_AT, 0L).coerceAtLeast(0L)
-        if (packages.isEmpty() || endsAt <= 0L) return null
-        return QuickLockSession(blockedPackages = packages, endsAtEpochMs = endsAt)
+        if (blockMode == BlockMode.BLOCKLIST && packages.isEmpty()) return null
+        if (endsAt <= 0L) return null
+        return QuickLockSession(
+            blockedPackages = packages,
+            blockMode = blockMode,
+            endsAtEpochMs = endsAt,
+        )
     }
 
     private fun parseSchedule(obj: JSONObject, legacyPackages: Set<String>): BlockSchedule? {
@@ -266,6 +278,8 @@ object ConfigSerializer {
         } else {
             legacyPackages
         }
+
+        val blockMode = BlockMode.valueOf(obj.optString(KEY_BLOCK_MODE, BlockMode.BLOCKLIST.name))
 
         val rawDuration = obj.optInt(KEY_BREAK_DURATION, 0)
         val rawInterval = obj.optInt(KEY_BREAK_INTERVAL, 0)
@@ -293,6 +307,7 @@ object ConfigSerializer {
             startMinuteOfDay = startMinute,
             endMinuteOfDay = endMinute,
             blockedPackages = blockedPackages,
+            blockMode = blockMode,
             breakDurationMinutes = breakDuration,
             breakIntervalMinutes = breakInterval,
         )

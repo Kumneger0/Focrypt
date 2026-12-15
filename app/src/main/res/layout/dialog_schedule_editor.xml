@@ -142,6 +142,22 @@
             android:layout_marginTop="6dp"
             android:text="@string/editor_select_apps" />
 
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="@string/editor_block_mode_label"
+            android:textColor="@color/text_muted"
+            android:textSize="12sp" />
+
+        <CheckBox
+            android:id="@+id/checkAllowOnlyApps"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/editor_allow_only_apps"
+            android:textColor="@color/text_primary"
+            android:textSize="14sp" />
+
         <CheckBox
             android:id="@+id/checkAllowBreaks"
             android:layout_width="match_parent"
