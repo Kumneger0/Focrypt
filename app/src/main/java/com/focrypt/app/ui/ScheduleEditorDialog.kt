@@ -242,9 +242,10 @@ class ScheduleEditorDialog : DialogFragment() {
             } else {
                 ScheduleLockState.Unlocked
             }
+            val hardLocked = lockState.isLocked && !config.tamperConfig.isLocked()
             val lockedSelected = if (
                 existing != null &&
-                lockState.isLocked &&
+                hardLocked &&
                 existing.blockMode == BlockMode.BLOCKLIST &&
                 blockMode == BlockMode.BLOCKLIST
             ) {
@@ -254,7 +255,7 @@ class ScheduleEditorDialog : DialogFragment() {
             }
             val allowedToSelect = if (
                 existing != null &&
-                lockState.isLocked &&
+                hardLocked &&
                 blockMode == BlockMode.ALLOWLIST
             ) {
                 if (existing.blockMode == BlockMode.ALLOWLIST) {
@@ -297,42 +298,16 @@ class ScheduleEditorDialog : DialogFragment() {
         childFragmentManager.setFragmentResultListener(REQ_CONFIRM_WEAKEN_SAVE, this) { _, _ ->
             editorActionErrorText.visibility = View.GONE
             val schedule = buildValidatedScheduleFromInputs() ?: return@setFragmentResultListener
-            val app = requireActivity().application as FocryptApp
-            val existing = resolveExistingSchedule(app)
-            if (existing != null) {
-                val policy = ScheduleTighteningChecker.evaluateEditPolicy(
-                    config = app.configRepository.getConfig(),
-                    existing = existing,
-                    updated = schedule,
-                    now = ZonedDateTime.now(),
-                    evaluator = app.scheduleEvaluator,
-                )
-                if (policy is ScheduleChangePolicy.BlockedByScheduleLock) {
-                    showLockError(policy.lockState, app.configRepository.getConfig().preStartLockMinutes, existing, schedule)
-                    return@setFragmentResultListener
-                }
-            }
-            app.configRepository.upsertSchedule(schedule)
+            (requireActivity().application as FocryptApp)
+                .configRepository
+                .upsertSchedule(schedule)
             dismiss()
         }
         childFragmentManager.setFragmentResultListener(REQ_CONFIRM_DELETE, this) { _, _ ->
             editorActionErrorText.visibility = View.GONE
-            val app = requireActivity().application as FocryptApp
-            val existing = resolveExistingSchedule(app)
-            if (existing != null) {
-                val config = app.configRepository.getConfig()
-                val lockState = ScheduleTighteningChecker.evaluateLockState(
-                    schedule = existing,
-                    now = ZonedDateTime.now(),
-                    evaluator = app.scheduleEvaluator,
-                    preStartLockMinutes = config.preStartLockMinutes,
-                )
-                if (lockState.isLocked) {
-                    showLockError(lockState, config.preStartLockMinutes)
-                    return@setFragmentResultListener
-                }
-            }
-            app.configRepository.deleteSchedule(scheduleId)
+            (requireActivity().application as FocryptApp)
+                .configRepository
+                .deleteSchedule(scheduleId)
             dismiss()
         }
 
@@ -343,13 +318,14 @@ class ScheduleEditorDialog : DialogFragment() {
             val existing = resolveExistingSchedule(app)
             if (existing != null) {
                 refreshLockBanner(
-                    ScheduleTighteningChecker.evaluateLockState(
+                    lockState = ScheduleTighteningChecker.evaluateLockState(
                         schedule = existing,
                         now = ZonedDateTime.now(),
                         evaluator = app.scheduleEvaluator,
                         preStartLockMinutes = config.preStartLockMinutes,
                     ),
-                    config.preStartLockMinutes,
+                    preStartLockMinutes = config.preStartLockMinutes,
+                    hasPasscode = config.tamperConfig.isLocked(),
                 )
             }
             btnDelete.setOnClickListener {
@@ -500,18 +476,35 @@ class ScheduleEditorDialog : DialogFragment() {
             ?: existingScheduleFromArgs()
     }
 
-    private fun refreshLockBanner(lockState: ScheduleLockState, preStartLockMinutes: Int) {
+    private fun refreshLockBanner(
+        lockState: ScheduleLockState,
+        preStartLockMinutes: Int,
+        hasPasscode: Boolean = false,
+    ) {
         when (lockState) {
             ScheduleLockState.Active -> {
-                editorLockNoticeText.setText(R.string.editor_lock_notice_active)
+                editorLockNoticeText.setText(
+                    if (hasPasscode) {
+                        R.string.editor_lock_notice_active_passcode
+                    } else {
+                        R.string.editor_lock_notice_active
+                    },
+                )
                 editorLockNoticeText.visibility = View.VISIBLE
             }
             is ScheduleLockState.StartingSoon -> {
-                editorLockNoticeText.text = getString(
-                    R.string.editor_lock_notice_soon_format,
-                    formatMinutesCeil(lockState.remainingMs),
-                    preStartLockMinutes,
-                )
+                editorLockNoticeText.text = if (hasPasscode) {
+                    getString(
+                        R.string.editor_lock_notice_soon_passcode_format,
+                        formatMinutesCeil(lockState.remainingMs),
+                    )
+                } else {
+                    getString(
+                        R.string.editor_lock_notice_soon_format,
+                        formatMinutesCeil(lockState.remainingMs),
+                        preStartLockMinutes,
+                    )
+                }
                 editorLockNoticeText.visibility = View.VISIBLE
             }
             ScheduleLockState.Unlocked -> {
@@ -519,7 +512,7 @@ class ScheduleEditorDialog : DialogFragment() {
             }
         }
         if (::btnDeleteRef.isInitialized) {
-            btnDeleteRef.alpha = if (lockState.isLocked) 0.45f else 1f
+            btnDeleteRef.alpha = if (lockState.isLocked && !hasPasscode) 0.45f else 1f
         }
     }
 
@@ -529,7 +522,7 @@ class ScheduleEditorDialog : DialogFragment() {
         existing: BlockSchedule? = null,
         updated: BlockSchedule? = null,
     ) {
-        refreshLockBanner(lockState, preStartLockMinutes)
+        refreshLockBanner(lockState, preStartLockMinutes, hasPasscode = false)
         val reasonsText = if (existing != null && updated != null) {
             ScheduleTighteningChecker.findWeakeningReasons(existing, updated)
                 .joinToString(", ") { formatWeakeningReason(it) }

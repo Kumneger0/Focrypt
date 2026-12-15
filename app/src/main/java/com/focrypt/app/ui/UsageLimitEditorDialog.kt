@@ -135,8 +135,13 @@ class UsageLimitEditorDialog : DialogFragment() {
 
         btnSelectApps.setOnClickListener {
             val app = requireActivity().application as FocryptApp
+            val config = app.configRepository.getConfig()
             val existing = if (isEditing) resolveExistingRule(app) else null
-            val lockedSelected = if (existing != null && isRuleReachedToday(app, existing)) {
+            val lockedSelected = if (
+                existing != null &&
+                !config.tamperConfig.isLocked() &&
+                isRuleReachedToday(app, existing)
+            ) {
                 existing.targetPackages
             } else {
                 emptySet()
@@ -153,42 +158,30 @@ class UsageLimitEditorDialog : DialogFragment() {
         childFragmentManager.setFragmentResultListener(REQ_CONFIRM_WEAKEN_SAVE, this) { _, _ ->
             errorText.visibility = View.GONE
             val rule = buildValidatedRuleFromInputs() ?: return@setFragmentResultListener
-            val app = requireActivity().application as FocryptApp
-            val existing = resolveExistingRule(app)
-            if (existing != null) {
-                val policy = ScheduleTighteningChecker.evaluateUsageRuleEditPolicy(
-                    config = app.configRepository.getConfig(),
-                    existing = existing,
-                    updated = rule,
-                    isLimitReachedToday = isRuleReachedToday(app, existing),
-                )
-                if (policy is ScheduleChangePolicy.BlockedByScheduleLock) {
-                    showLockError()
-                    return@setFragmentResultListener
-                }
-            }
-            app.configRepository.upsertUsageLimit(rule)
+            (requireActivity().application as FocryptApp)
+                .configRepository
+                .upsertUsageLimit(rule)
             dismiss()
         }
 
         childFragmentManager.setFragmentResultListener(REQ_CONFIRM_DELETE, this) { _, _ ->
             errorText.visibility = View.GONE
-            val app = requireActivity().application as FocryptApp
-            val existing = resolveExistingRule(app)
-            if (existing != null && isRuleReachedToday(app, existing)) {
-                showLockError()
-                return@setFragmentResultListener
-            }
-            app.configRepository.deleteUsageLimit(ruleId)
+            (requireActivity().application as FocryptApp)
+                .configRepository
+                .deleteUsageLimit(ruleId)
             dismiss()
         }
 
         if (isEditing) {
             btnDelete.visibility = View.VISIBLE
             val app = requireActivity().application as FocryptApp
+            val config = app.configRepository.getConfig()
             val existing = resolveExistingRule(app)
             if (existing != null) {
-                refreshLockBanner(isRuleReachedToday(app, existing))
+                refreshLockBanner(
+                    reached = isRuleReachedToday(app, existing),
+                    hasPasscode = config.tamperConfig.isLocked(),
+                )
             }
             btnDelete.setOnClickListener {
                 errorText.visibility = View.GONE
@@ -332,20 +325,26 @@ class UsageLimitEditorDialog : DialogFragment() {
         return app.usageLimitEvaluator.evaluateRule(rule, usage).isLimitReached
     }
 
-    private fun refreshLockBanner(reached: Boolean) {
+    private fun refreshLockBanner(reached: Boolean, hasPasscode: Boolean = false) {
         if (reached) {
-            lockNoticeText.setText(R.string.usage_limit_lock_notice)
+            lockNoticeText.setText(
+                if (hasPasscode) {
+                    R.string.usage_limit_lock_notice_passcode
+                } else {
+                    R.string.usage_limit_lock_notice
+                },
+            )
             lockNoticeText.visibility = View.VISIBLE
         } else {
             lockNoticeText.visibility = View.GONE
         }
         if (::btnDeleteRef.isInitialized) {
-            btnDeleteRef.alpha = if (reached) 0.45f else 1f
+            btnDeleteRef.alpha = if (reached && !hasPasscode) 0.45f else 1f
         }
     }
 
     private fun showLockError() {
-        refreshLockBanner(true)
+        refreshLockBanner(reached = true, hasPasscode = false)
         errorText.setText(R.string.usage_limit_lock_error)
         errorText.visibility = View.VISIBLE
     }

@@ -392,34 +392,10 @@ class SettingsActivity : AppCompatActivity() {
         }
         supportFragmentManager.setFragmentResultListener(REQ_CHANGE_LOCK_BUFFER, this) { _, result ->
             val targetMinutes = result.getInt(EXTRA_TARGET_MINUTES, BlockerConfig.DEFAULT_PRE_START_LOCK_MINUTES)
-            val app = application as FocryptApp
-            val policy = ScheduleTighteningChecker.evaluatePreStartLockChangePolicy(
-                config = app.configRepository.getConfig(),
-                targetMinutes = targetMinutes,
-                now = ZonedDateTime.now(),
-                evaluator = app.scheduleEvaluator,
-            )
-            if (policy is ScheduleChangePolicy.BlockedByScheduleLock) {
-                renderState()
-                Toast.makeText(this, R.string.settings_lock_change_blocked, Toast.LENGTH_LONG).show()
-                return@setFragmentResultListener
-            }
-            app.configRepository.setPreStartLockMinutes(targetMinutes)
+            (application as FocryptApp).configRepository.setPreStartLockMinutes(targetMinutes)
         }
         supportFragmentManager.setFragmentResultListener(REQ_CHANGE_ACTIVE_GUARD, this) { _, _ ->
-            val app = application as FocryptApp
-            val policy = ScheduleTighteningChecker.evaluateActiveTamperGuardChangePolicy(
-                config = app.configRepository.getConfig(),
-                targetEnabled = false,
-                now = ZonedDateTime.now(),
-                evaluator = app.scheduleEvaluator,
-            )
-            if (policy is ScheduleChangePolicy.BlockedByScheduleLock) {
-                renderState()
-                Toast.makeText(this, R.string.settings_lock_change_blocked, Toast.LENGTH_LONG).show()
-                return@setFragmentResultListener
-            }
-            app.configRepository.setGuardDuringActiveLock(false)
+            (application as FocryptApp).configRepository.setGuardDuringActiveLock(false)
         }
     }
 
@@ -545,45 +521,47 @@ class SettingsActivity : AppCompatActivity() {
                         val app = application as FocryptApp
                         val config = app.configRepository.getConfig()
                         val now = ZonedDateTime.now()
-                        val blockingLock = ScheduleTighteningChecker.findBlockingLockForRestore(
-                            currentSchedules = config.schedules,
-                            replacementSchedules = parsed.schedules,
-                            now = now,
-                            evaluator = app.scheduleEvaluator,
-                            preStartLockMinutes = config.preStartLockMinutes,
-                        )
-                        if (blockingLock != null) {
-                            val msg = when (val lockState = blockingLock.second) {
-                                ScheduleLockState.Active -> getString(R.string.backup_restore_blocked_active)
-                                is ScheduleLockState.StartingSoon -> getString(
-                                    R.string.backup_restore_blocked_soon_format,
-                                    formatMinutesCeil(lockState.remainingMs),
-                                    config.preStartLockMinutes,
-                                )
-                                ScheduleLockState.Unlocked -> ""
-                            }
-                            if (msg.isNotEmpty()) {
-                                showBackupStatus(msg, isError = true)
-                            }
-                            return@setPositiveButton
-                        }
-                        if (config.usageLimits.isNotEmpty()) {
-                            val usage = app.usageTracker.getTodayUsage(now, forceRefresh = true)
-                            val blockingRule = ScheduleTighteningChecker.findBlockingUsageRuleLockForRestore(
-                                currentRules = config.usageLimits,
-                                replacementRules = parsed.usageLimits,
-                                usageByPackage = usage,
-                                evaluator = app.usageLimitEvaluator,
+                        if (!config.tamperConfig.isLocked()) {
+                            val blockingLock = ScheduleTighteningChecker.findBlockingLockForRestore(
+                                currentSchedules = config.schedules,
+                                replacementSchedules = parsed.schedules,
+                                now = now,
+                                evaluator = app.scheduleEvaluator,
+                                preStartLockMinutes = config.preStartLockMinutes,
                             )
-                            if (blockingRule != null) {
-                                showBackupStatus(
-                                    getString(
-                                        R.string.backup_restore_blocked_usage_limit,
-                                        blockingRule.name.ifBlank { blockingRule.formatRuleSummary() },
-                                    ),
-                                    isError = true,
-                                )
+                            if (blockingLock != null) {
+                                val msg = when (val lockState = blockingLock.second) {
+                                    ScheduleLockState.Active -> getString(R.string.backup_restore_blocked_active)
+                                    is ScheduleLockState.StartingSoon -> getString(
+                                        R.string.backup_restore_blocked_soon_format,
+                                        formatMinutesCeil(lockState.remainingMs),
+                                        config.preStartLockMinutes,
+                                    )
+                                    ScheduleLockState.Unlocked -> ""
+                                }
+                                if (msg.isNotEmpty()) {
+                                    showBackupStatus(msg, isError = true)
+                                }
                                 return@setPositiveButton
+                            }
+                            if (config.usageLimits.isNotEmpty()) {
+                                val usage = app.usageTracker.getTodayUsage(now, forceRefresh = true)
+                                val blockingRule = ScheduleTighteningChecker.findBlockingUsageRuleLockForRestore(
+                                    currentRules = config.usageLimits,
+                                    replacementRules = parsed.usageLimits,
+                                    usageByPackage = usage,
+                                    evaluator = app.usageLimitEvaluator,
+                                )
+                                if (blockingRule != null) {
+                                    showBackupStatus(
+                                        getString(
+                                            R.string.backup_restore_blocked_usage_limit,
+                                            blockingRule.name.ifBlank { blockingRule.formatRuleSummary() },
+                                        ),
+                                        isError = true,
+                                    )
+                                    return@setPositiveButton
+                                }
                             }
                         }
                         if (!preAuthorized && !isConfigurationEditable()) {

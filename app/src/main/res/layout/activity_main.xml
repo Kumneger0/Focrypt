@@ -245,6 +245,7 @@
                     style="@style/Widget.Focrypt.Button.Danger"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
                     android:minHeight="36dp"
                     android:text="@string/btn_stop_quick_lock"
                     android:visibility="gone" />

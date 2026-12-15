@@ -272,7 +272,7 @@ class ScheduleTighteningCheckerTest {
             ScheduleTighteningChecker.evaluateTogglePolicy(lockedConfig, disabled, true, mondayActive),
         )
 
-        // Disabling while active or <30 min is blocked even when tamper protection is OFF
+        // Disabling while active or <30 min: blocked when tamper OFF, requires passcode when tamper ON
         assertTrue(
             ScheduleTighteningChecker.evaluateTogglePolicy(unlockedConfig, base, false, mondayActive)
                 is ScheduleChangePolicy.BlockedByScheduleLock,
@@ -281,9 +281,13 @@ class ScheduleTighteningCheckerTest {
             ScheduleTighteningChecker.evaluateTogglePolicy(unlockedConfig, base, false, mondaySoon)
                 is ScheduleChangePolicy.BlockedByScheduleLock,
         )
-        assertTrue(
-            ScheduleTighteningChecker.evaluateTogglePolicy(lockedConfig, base, false, mondayActive)
-                is ScheduleChangePolicy.BlockedByScheduleLock,
+        assertEquals(
+            ScheduleChangePolicy.RequiresPasscode,
+            ScheduleTighteningChecker.evaluateTogglePolicy(lockedConfig, base, false, mondayActive),
+        )
+        assertEquals(
+            ScheduleChangePolicy.RequiresPasscode,
+            ScheduleTighteningChecker.evaluateTogglePolicy(lockedConfig, base, false, mondaySoon),
         )
 
         // Outside lock window: tamper ON requires passcode, tamper OFF is allowed
@@ -316,7 +320,7 @@ class ScheduleTighteningCheckerTest {
             ScheduleTighteningChecker.evaluateEditPolicy(lockedConfig, base, tightened, mondaySoon),
         )
 
-        // Weakening while active or <30 min is hard-blocked even when tamper OFF
+        // Weakening while active or <30 min: blocked when tamper OFF, requires passcode when tamper ON
         assertTrue(
             ScheduleTighteningChecker.evaluateEditPolicy(unlockedConfig, base, weakened, mondayActive)
                 is ScheduleChangePolicy.BlockedByScheduleLock,
@@ -324,6 +328,14 @@ class ScheduleTighteningCheckerTest {
         assertTrue(
             ScheduleTighteningChecker.evaluateEditPolicy(unlockedConfig, base, weakened, mondaySoon)
                 is ScheduleChangePolicy.BlockedByScheduleLock,
+        )
+        assertEquals(
+            ScheduleChangePolicy.RequiresPasscode,
+            ScheduleTighteningChecker.evaluateEditPolicy(lockedConfig, base, weakened, mondayActive),
+        )
+        assertEquals(
+            ScheduleChangePolicy.RequiresPasscode,
+            ScheduleTighteningChecker.evaluateEditPolicy(lockedConfig, base, weakened, mondaySoon),
         )
 
         // Weakening outside lock window: tamper ON requires passcode, tamper OFF is allowed
@@ -336,7 +348,7 @@ class ScheduleTighteningCheckerTest {
             ScheduleTighteningChecker.evaluateEditPolicy(unlockedConfig, base, weakened, mondayUnlocked),
         )
 
-        // Deleting while active or <30 min is hard-blocked even when tamper OFF
+        // Deleting while active or <30 min: blocked when tamper OFF, requires passcode when tamper ON
         assertTrue(
             ScheduleTighteningChecker.evaluateDeletePolicy(unlockedConfig, base, mondayActive)
                 is ScheduleChangePolicy.BlockedByScheduleLock,
@@ -344,6 +356,14 @@ class ScheduleTighteningCheckerTest {
         assertTrue(
             ScheduleTighteningChecker.evaluateDeletePolicy(unlockedConfig, base, mondaySoon)
                 is ScheduleChangePolicy.BlockedByScheduleLock,
+        )
+        assertEquals(
+            ScheduleChangePolicy.RequiresPasscode,
+            ScheduleTighteningChecker.evaluateDeletePolicy(lockedConfig, base, mondayActive),
+        )
+        assertEquals(
+            ScheduleChangePolicy.RequiresPasscode,
+            ScheduleTighteningChecker.evaluateDeletePolicy(lockedConfig, base, mondaySoon),
         )
         assertEquals(
             ScheduleChangePolicy.RequiresPasscode,
@@ -490,7 +510,7 @@ class ScheduleTighteningCheckerTest {
         val unlockedTime = atUtc(2026, 12, 14, 8, 0)
         val activeTime = atUtc(2026, 12, 14, 10, 0)
 
-        // Increasing pre-start buffer is always allowed; lowering while active is blocked even without tamper
+        // Increasing pre-start buffer is always allowed; lowering while active is blocked without tamper or requires passcode with tamper
         assertEquals(
             ScheduleChangePolicy.Allowed,
             ScheduleTighteningChecker.evaluatePreStartLockChangePolicy(lockedConfig, 60, activeTime),
@@ -501,6 +521,10 @@ class ScheduleTighteningCheckerTest {
         )
         assertEquals(
             ScheduleChangePolicy.RequiresPasscode,
+            ScheduleTighteningChecker.evaluatePreStartLockChangePolicy(lockedConfig, 15, activeTime),
+        )
+        assertEquals(
+            ScheduleChangePolicy.RequiresPasscode,
             ScheduleTighteningChecker.evaluatePreStartLockChangePolicy(lockedConfig, 15, unlockedTime),
         )
         assertEquals(
@@ -508,10 +532,23 @@ class ScheduleTighteningCheckerTest {
             ScheduleTighteningChecker.evaluatePreStartLockChangePolicy(unlockedConfig, 15, unlockedTime),
         )
 
-        // Disabling active guard while schedule or QuickLock is active is blocked even without tamper
+        // Disabling active guard while schedule or QuickLock is active is blocked without tamper or requires passcode with tamper
         assertTrue(
             ScheduleTighteningChecker.evaluateActiveTamperGuardChangePolicy(unlockedConfig, false, activeTime)
                 is ScheduleChangePolicy.BlockedByScheduleLock,
+        )
+        assertEquals(
+            ScheduleChangePolicy.RequiresPasscode,
+            ScheduleTighteningChecker.evaluateActiveTamperGuardChangePolicy(lockedConfig, false, activeTime),
+        )
+        // Stop Quick Lock: blocked without tamper, requires passcode with tamper
+        assertTrue(
+            ScheduleTighteningChecker.evaluateStopQuickLockPolicy(unlockedConfig)
+                is ScheduleChangePolicy.BlockedByScheduleLock,
+        )
+        assertEquals(
+            ScheduleChangePolicy.RequiresPasscode,
+            ScheduleTighteningChecker.evaluateStopQuickLockPolicy(lockedConfig),
         )
         val quickLockConfig = BlockerConfig(
             quickLock = QuickLockSession(
@@ -582,10 +619,14 @@ class ScheduleTighteningCheckerTest {
                 rule.copy(targetPackages = emptySet()),
             ),
         )
-        // Reached limit locks weakening/toggling/deleting even when tamper is off
+        // Reached limit: blocked when tamper OFF, requires passcode when tamper ON, tightening always allowed
         assertTrue(
             ScheduleTighteningChecker.evaluateUsageRuleTogglePolicy(unlockedConfig, rule, false, true)
                 is ScheduleChangePolicy.BlockedByScheduleLock,
+        )
+        assertEquals(
+            ScheduleChangePolicy.RequiresPasscode,
+            ScheduleTighteningChecker.evaluateUsageRuleTogglePolicy(lockedConfig, rule, false, true),
         )
         assertTrue(
             ScheduleTighteningChecker.evaluateUsageRuleEditPolicy(
@@ -594,6 +635,15 @@ class ScheduleTighteningCheckerTest {
                 rule.copy(dailyTimeLimitMinutes = 45),
                 true,
             ) is ScheduleChangePolicy.BlockedByScheduleLock,
+        )
+        assertEquals(
+            ScheduleChangePolicy.RequiresPasscode,
+            ScheduleTighteningChecker.evaluateUsageRuleEditPolicy(
+                lockedConfig,
+                rule,
+                rule.copy(dailyTimeLimitMinutes = 45),
+                true,
+            ),
         )
         assertEquals(
             ScheduleChangePolicy.Allowed,
@@ -607,6 +657,10 @@ class ScheduleTighteningCheckerTest {
         assertTrue(
             ScheduleTighteningChecker.evaluateUsageRuleDeletePolicy(unlockedConfig, true)
                 is ScheduleChangePolicy.BlockedByScheduleLock,
+        )
+        assertEquals(
+            ScheduleChangePolicy.RequiresPasscode,
+            ScheduleTighteningChecker.evaluateUsageRuleDeletePolicy(lockedConfig, true),
         )
     }
 

@@ -66,12 +66,12 @@ object ScheduleTighteningChecker {
         if (targetEnabled || !schedule.enabled) {
             return ScheduleChangePolicy.Allowed
         }
-        val lockState = evaluateLockState(schedule, now, evaluator, config.preStartLockMinutes)
-        if (lockState.isLocked) {
-            return ScheduleChangePolicy.BlockedByScheduleLock(lockState)
+        if (config.tamperConfig.isLocked()) {
+            return ScheduleChangePolicy.RequiresPasscode
         }
-        return if (config.tamperConfig.isLocked()) {
-            ScheduleChangePolicy.RequiresPasscode
+        val lockState = evaluateLockState(schedule, now, evaluator, config.preStartLockMinutes)
+        return if (lockState.isLocked) {
+            ScheduleChangePolicy.BlockedByScheduleLock(lockState)
         } else {
             ScheduleChangePolicy.Allowed
         }
@@ -87,12 +87,12 @@ object ScheduleTighteningChecker {
         if (isStrictTighteningEdit(existing, updated)) {
             return ScheduleChangePolicy.Allowed
         }
-        val lockState = evaluateLockState(existing, now, evaluator, config.preStartLockMinutes)
-        if (lockState.isLocked) {
-            return ScheduleChangePolicy.BlockedByScheduleLock(lockState)
+        if (config.tamperConfig.isLocked()) {
+            return ScheduleChangePolicy.RequiresPasscode
         }
-        return if (config.tamperConfig.isLocked()) {
-            ScheduleChangePolicy.RequiresPasscode
+        val lockState = evaluateLockState(existing, now, evaluator, config.preStartLockMinutes)
+        return if (lockState.isLocked) {
+            ScheduleChangePolicy.BlockedByScheduleLock(lockState)
         } else {
             ScheduleChangePolicy.Allowed
         }
@@ -104,12 +104,12 @@ object ScheduleTighteningChecker {
         now: ZonedDateTime,
         evaluator: ScheduleEvaluator = ScheduleEvaluator(),
     ): ScheduleChangePolicy {
-        val lockState = evaluateLockState(existing, now, evaluator, config.preStartLockMinutes)
-        if (lockState.isLocked) {
-            return ScheduleChangePolicy.BlockedByScheduleLock(lockState)
+        if (config.tamperConfig.isLocked()) {
+            return ScheduleChangePolicy.RequiresPasscode
         }
-        return if (config.tamperConfig.isLocked()) {
-            ScheduleChangePolicy.RequiresPasscode
+        val lockState = evaluateLockState(existing, now, evaluator, config.preStartLockMinutes)
+        return if (lockState.isLocked) {
+            ScheduleChangePolicy.BlockedByScheduleLock(lockState)
         } else {
             ScheduleChangePolicy.Allowed
         }
@@ -176,6 +176,9 @@ object ScheduleTighteningChecker {
         if (targetMinutes >= config.preStartLockMinutes) {
             return ScheduleChangePolicy.Allowed
         }
+        if (config.tamperConfig.isLocked()) {
+            return ScheduleChangePolicy.RequiresPasscode
+        }
         val lockedStates = config.schedules.map { schedule ->
             evaluateLockState(schedule, now, evaluator, config.preStartLockMinutes)
         }.filter { it.isLocked }
@@ -184,11 +187,7 @@ object ScheduleTighteningChecker {
                 ?: lockedStates.first()
             return ScheduleChangePolicy.BlockedByScheduleLock(preferred)
         }
-        return if (config.tamperConfig.isLocked()) {
-            ScheduleChangePolicy.RequiresPasscode
-        } else {
-            ScheduleChangePolicy.Allowed
-        }
+        return ScheduleChangePolicy.Allowed
     }
 
     fun evaluateActiveTamperGuardChangePolicy(
@@ -200,13 +199,21 @@ object ScheduleTighteningChecker {
         if (targetEnabled) {
             return ScheduleChangePolicy.Allowed
         }
-        if (hasAnyBlockingSessionOrLock(config, now, evaluator)) {
-            return ScheduleChangePolicy.BlockedByScheduleLock(ScheduleLockState.Active)
+        if (config.tamperConfig.isLocked()) {
+            return ScheduleChangePolicy.RequiresPasscode
         }
+        return if (hasAnyBlockingSessionOrLock(config, now, evaluator)) {
+            ScheduleChangePolicy.BlockedByScheduleLock(ScheduleLockState.Active)
+        } else {
+            ScheduleChangePolicy.Allowed
+        }
+    }
+
+    fun evaluateStopQuickLockPolicy(config: BlockerConfig): ScheduleChangePolicy {
         return if (config.tamperConfig.isLocked()) {
             ScheduleChangePolicy.RequiresPasscode
         } else {
-            ScheduleChangePolicy.Allowed
+            ScheduleChangePolicy.BlockedByScheduleLock(ScheduleLockState.Active)
         }
     }
 
@@ -258,11 +265,11 @@ object ScheduleTighteningChecker {
         if (targetEnabled || !rule.enabled) {
             return ScheduleChangePolicy.Allowed
         }
-        if (isLimitReachedToday) {
-            return ScheduleChangePolicy.BlockedByScheduleLock(ScheduleLockState.Active)
+        if (config.tamperConfig.isLocked()) {
+            return ScheduleChangePolicy.RequiresPasscode
         }
-        return if (config.tamperConfig.isLocked()) {
-            ScheduleChangePolicy.RequiresPasscode
+        return if (isLimitReachedToday) {
+            ScheduleChangePolicy.BlockedByScheduleLock(ScheduleLockState.Active)
         } else {
             ScheduleChangePolicy.Allowed
         }
@@ -277,11 +284,11 @@ object ScheduleTighteningChecker {
         if (isStrictTighteningUsageRule(existing, updated)) {
             return ScheduleChangePolicy.Allowed
         }
-        if (isLimitReachedToday) {
-            return ScheduleChangePolicy.BlockedByScheduleLock(ScheduleLockState.Active)
+        if (config.tamperConfig.isLocked()) {
+            return ScheduleChangePolicy.RequiresPasscode
         }
-        return if (config.tamperConfig.isLocked()) {
-            ScheduleChangePolicy.RequiresPasscode
+        return if (isLimitReachedToday) {
+            ScheduleChangePolicy.BlockedByScheduleLock(ScheduleLockState.Active)
         } else {
             ScheduleChangePolicy.Allowed
         }
@@ -291,11 +298,11 @@ object ScheduleTighteningChecker {
         config: BlockerConfig,
         isLimitReachedToday: Boolean,
     ): ScheduleChangePolicy {
-        if (isLimitReachedToday) {
-            return ScheduleChangePolicy.BlockedByScheduleLock(ScheduleLockState.Active)
+        if (config.tamperConfig.isLocked()) {
+            return ScheduleChangePolicy.RequiresPasscode
         }
-        return if (config.tamperConfig.isLocked()) {
-            ScheduleChangePolicy.RequiresPasscode
+        return if (isLimitReachedToday) {
+            ScheduleChangePolicy.BlockedByScheduleLock(ScheduleLockState.Active)
         } else {
             ScheduleChangePolicy.Allowed
         }

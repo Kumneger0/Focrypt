@@ -247,7 +247,24 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        btnStopQuickLock.visibility = View.GONE
+        btnStopQuickLock.setOnClickListener {
+            val config = (application as FocryptApp).configRepository.getConfig()
+            when (ScheduleTighteningChecker.evaluateStopQuickLockPolicy(config)) {
+                ScheduleChangePolicy.RequiresPasscode -> {
+                    runWithPasscodeGuard(
+                        requestKey = REQ_STOP_QUICK_LOCK,
+                        subtitleRes = R.string.tamper_verify_stop_quick_lock,
+                        isDestructive = true,
+                    ) {
+                        (application as FocryptApp).configRepository.stopQuickLock()
+                    }
+                }
+
+                else -> {
+                    renderState()
+                }
+            }
+        }
 
         btnAddSchedule.setOnClickListener {
             openScheduleEditor(null)
@@ -281,38 +298,15 @@ class MainActivity : AppCompatActivity() {
         supportFragmentManager.setFragmentResultListener(REQ_TOGGLE_SCHEDULE, this) { _, result ->
             val id = result.getString(EXTRA_SCHEDULE_ID) ?: return@setFragmentResultListener
             val enabled = result.getBoolean(EXTRA_ENABLED, true)
-            val app = application as FocryptApp
-            val config = app.configRepository.getConfig()
-            val schedule = config.schedules.firstOrNull { it.id == id }
-            if (schedule != null && !enabled) {
-                val lockState = ScheduleTighteningChecker.evaluateLockState(
-                    schedule = schedule,
-                    now = ZonedDateTime.now(),
-                    evaluator = app.scheduleEvaluator,
-                    preStartLockMinutes = config.preStartLockMinutes,
-                )
-                if (lockState.isLocked) {
-                    renderState()
-                    showScheduleLockToast(lockState, config.preStartLockMinutes)
-                    return@setFragmentResultListener
-                }
-            }
-            app.configRepository.setScheduleEnabled(id, enabled)
+            (application as FocryptApp).configRepository.setScheduleEnabled(id, enabled)
         }
         supportFragmentManager.setFragmentResultListener(REQ_TOGGLE_USAGE_LIMIT, this) { _, result ->
             val id = result.getString(EXTRA_USAGE_RULE_ID) ?: return@setFragmentResultListener
             val enabled = result.getBoolean(EXTRA_ENABLED, true)
-            val app = application as FocryptApp
-            val rule = app.configRepository.getConfig().usageLimits.firstOrNull { it.id == id }
-            if (rule != null && !enabled) {
-                val usage = app.usageTracker.getTodayUsage(ZonedDateTime.now(), forceRefresh = true)
-                if (app.usageLimitEvaluator.evaluateRule(rule, usage).isLimitReached) {
-                    renderState()
-                    Toast.makeText(this, R.string.usage_limit_toggle_locked, Toast.LENGTH_LONG).show()
-                    return@setFragmentResultListener
-                }
-            }
-            app.configRepository.setUsageLimitEnabled(id, enabled)
+            (application as FocryptApp).configRepository.setUsageLimitEnabled(id, enabled)
+        }
+        supportFragmentManager.setFragmentResultListener(REQ_STOP_QUICK_LOCK, this) { _, _ ->
+            (application as FocryptApp).configRepository.stopQuickLock()
         }
     }
 
@@ -599,7 +593,6 @@ class MainActivity : AppCompatActivity() {
     private fun renderQuickLockCard(config: BlockerConfig) {
         val nowMs = System.currentTimeMillis()
         val activeQuickLock = config.quickLock?.takeIf { it.isActive(nowMs) }
-        btnStopQuickLock.visibility = View.GONE
         if (activeQuickLock != null) {
             val remainingText = formatMinutesCeil(activeQuickLock.remainingMs(nowMs))
             quickLockStatusText.text = if (
@@ -623,11 +616,13 @@ class MainActivity : AppCompatActivity() {
             quickLockStatusText.setTextColor(ContextCompat.getColor(this, R.color.status_active_text))
             btnStartQuickLock.visibility = View.VISIBLE
             btnStartQuickLock.setText(R.string.btn_tighten_quick_lock)
+            btnStopQuickLock.visibility = if (config.tamperConfig.isLocked()) View.VISIBLE else View.GONE
         } else {
             quickLockStatusText.setText(R.string.quick_lock_idle)
             quickLockStatusText.setTextColor(ContextCompat.getColor(this, R.color.text_muted))
             btnStartQuickLock.visibility = View.VISIBLE
             btnStartQuickLock.setText(R.string.btn_start_quick_lock)
+            btnStopQuickLock.visibility = View.GONE
         }
     }
 
@@ -649,6 +644,7 @@ class MainActivity : AppCompatActivity() {
         private const val UI_REFRESH_INTERVAL_MS = 15_000L
         private const val REQ_TOGGLE_SCHEDULE = "req_toggle_schedule"
         private const val REQ_TOGGLE_USAGE_LIMIT = "req_toggle_usage_limit"
+        private const val REQ_STOP_QUICK_LOCK = "req_stop_quick_lock"
 
         private const val EXTRA_SCHEDULE_ID = "extra_schedule_id"
         private const val EXTRA_USAGE_RULE_ID = "extra_usage_rule_id"
