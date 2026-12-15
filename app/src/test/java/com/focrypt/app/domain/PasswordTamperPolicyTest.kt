@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.DayOfWeek
 
 class PasswordTamperPolicyTest {
 
@@ -470,5 +471,82 @@ class PasswordTamperPolicyTest {
                 nowMs,
             )?.tamperReason,
         )
+    }
+
+    @Test
+    fun activeOnlyGuardProtectsSelfAndDateTimeWhileBlockingEvenWithoutPasscode() {
+        val activeSchedule = BlockSchedule(
+            id = "s1",
+            name = "Work",
+            enabled = true,
+            daysOfWeek = setOf(DayOfWeek.MONDAY),
+            startMinuteOfDay = 9 * 60,
+            endMinuteOfDay = 17 * 60,
+            blockedPackages = setOf("com.example.ig"),
+        )
+        val emptyBlocklistSchedule = activeSchedule.copy(blockedPackages = emptySet())
+        val guardOnConfig = BlockerConfig(
+            schedules = listOf(activeSchedule),
+            tamperConfig = TamperConfig(enabled = false, guardDuringActiveLock = true),
+        )
+        val guardOffConfig = guardOnConfig.copy(
+            tamperConfig = TamperConfig(enabled = false, guardDuringActiveLock = false),
+        )
+
+        val appInfoCtx = ForegroundContext(
+            packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+            className = "com.android.settings.applications.InstalledAppDetails",
+            visibleTexts = listOf("App info", "Focrypt", "Force stop"),
+        )
+        val a11ySelfCtx = ForegroundContext(
+            packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+            className = "com.android.settings.SubSettings",
+            windowTitle = "Focrypt App Blocker",
+            visibleTexts = listOf("Focrypt App Blocker", "On"),
+        )
+        val dateTimeCtx = ForegroundContext(
+            packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+            className = "com.android.settings.Settings\$DateTimeSettingsActivity",
+        )
+        val devCtx = ForegroundContext(
+            packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+            className = "com.android.settings.Settings\$DevelopmentSettingsDashboardActivity",
+        )
+
+        // When no active blocking schedule or QuickLock -> allows everything
+        assertNull(policy.evaluateTamperBlock(appInfoCtx, guardOnConfig, emptyList(), nowMs))
+        assertNull(policy.evaluateTamperBlock(appInfoCtx, guardOnConfig, listOf(emptyBlocklistSchedule), nowMs))
+
+        // When blocking schedule is active -> blocks self app info, self a11y, date/time; allows dev options
+        assertEquals(
+            TamperBlockReason.APP_INFO_SELF,
+            policy.evaluateTamperBlock(appInfoCtx, guardOnConfig, listOf(activeSchedule), nowMs)?.tamperReason,
+        )
+        assertEquals(
+            TamperBlockReason.ACCESSIBILITY_SETTINGS,
+            policy.evaluateTamperBlock(a11ySelfCtx, guardOnConfig, listOf(activeSchedule), nowMs)?.tamperReason,
+        )
+        assertEquals(
+            TamperBlockReason.DATE_AND_TIME,
+            policy.evaluateTamperBlock(dateTimeCtx, guardOnConfig, listOf(activeSchedule), nowMs)?.tamperReason,
+        )
+        assertNull(policy.evaluateTamperBlock(devCtx, guardOnConfig, listOf(activeSchedule), nowMs))
+
+        // QuickLock active also activates guard
+        val quickLockConfig = BlockerConfig(
+            tamperConfig = TamperConfig(enabled = false, guardDuringActiveLock = true),
+            quickLock = QuickLockSession(
+                blockedPackages = emptySet(),
+                blockMode = BlockMode.ALLOWLIST,
+                endsAtEpochMs = nowMs + 60_000L,
+            ),
+        )
+        assertEquals(
+            TamperBlockReason.APP_INFO_SELF,
+            policy.evaluateTamperBlock(appInfoCtx, quickLockConfig, emptyList(), nowMs)?.tamperReason,
+        )
+
+        // Guard disabled -> allows everything
+        assertNull(policy.evaluateTamperBlock(appInfoCtx, guardOffConfig, listOf(activeSchedule), nowMs))
     }
 }

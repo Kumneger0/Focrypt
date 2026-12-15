@@ -150,7 +150,13 @@ class ScheduleAdapter(
             bindDayDots(schedule)
 
             if (schedule.blockedPackages.isEmpty()) {
-                appsSummaryText.setText(R.string.editor_apps_none)
+                appsSummaryText.setText(
+                    if (schedule.blockMode == BlockMode.ALLOWLIST) {
+                        R.string.editor_apps_allowlist_none
+                    } else {
+                        R.string.editor_apps_none
+                    },
+                )
             } else {
                 val labels = schedule.blockedPackages
                     .map { InstalledAppsRepository.getAppLabel(ctx, it) }
@@ -183,7 +189,7 @@ class ScheduleAdapter(
                 breakInfoText.text = rule + suffix
             }
 
-            if (isActive && schedule.blockedPackages.isNotEmpty()) {
+            if (isActive && schedule.hasBlockingEffect) {
                 when (breakStatus) {
                     is BreakStatus.Available -> {
                         btnBreakAction.visibility = View.VISIBLE

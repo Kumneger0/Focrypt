@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
 import android.graphics.drawable.Drawable
 import android.os.Build
+import android.telecom.TelecomManager
 import java.util.concurrent.ConcurrentHashMap
 
 data class InstalledApp(
@@ -65,6 +66,24 @@ object InstalledAppsRepository {
         return result
     }
 
+    fun getDialerAndEmergencyPackages(context: Context): Set<String> {
+        val pm = context.packageManager
+        val result = LinkedHashSet<String>(CORE_TELECOM_AND_EMERGENCY_PACKAGES)
+        val dialIntent = Intent(Intent.ACTION_DIAL)
+        val emergencyIntent = Intent("android.intent.action.DIAL_EMERGENCY")
+        for (info in queryActivities(pm, dialIntent) + queryActivities(pm, emergencyIntent)) {
+            val pkg = info.activityInfo?.packageName
+            if (!pkg.isNullOrBlank()) {
+                result.add(pkg)
+            }
+        }
+        runCatching {
+            val telecom = context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
+            telecom?.defaultDialerPackage?.takeIf { it.isNotBlank() }?.let { result.add(it) }
+        }
+        return result
+    }
+
     fun getAppLabel(context: Context, packageName: String): String {
         labelCache[packageName]?.let { return it }
         val pm = context.packageManager
@@ -95,4 +114,14 @@ object InstalledAppsRepository {
             emptyList()
         }
     }
+
+    private val CORE_TELECOM_AND_EMERGENCY_PACKAGES = setOf(
+        "com.android.server.telecom",
+        "com.android.phone",
+        "com.android.incallui",
+        "com.samsung.android.incallui",
+        "com.google.android.dialer",
+        "com.android.emergency",
+        "com.samsung.android.emergency",
+    )
 }

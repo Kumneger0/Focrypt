@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.View
 import android.view.accessibility.AccessibilityManager
@@ -59,6 +61,13 @@ class MainActivity : AppCompatActivity() {
     }
     private val configListener: (BlockerConfig) -> Unit = {
         runOnUiThread { renderState() }
+    }
+    private val uiHandler = Handler(Looper.getMainLooper())
+    private val refreshTicker = object : Runnable {
+        override fun run() {
+            renderState()
+            uiHandler.postDelayed(this, UI_REFRESH_INTERVAL_MS)
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -117,7 +126,7 @@ class MainActivity : AppCompatActivity() {
 
                     is ScheduleChangePolicy.BlockedByScheduleLock -> {
                         renderState()
-                        showScheduleLockToast(policy.lockState)
+                        showScheduleLockToast(policy.lockState, config.preStartLockMinutes)
                     }
 
                     ScheduleChangePolicy.RequiresPasscode -> {
@@ -169,15 +178,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        btnStopQuickLock.setOnClickListener {
-            runWithPasscodeGuard(
-                requestKey = REQ_STOP_QUICK_LOCK,
-                subtitleRes = R.string.tamper_verify_stop_quick_lock,
-                isDestructive = true,
-            ) {
-                (application as FocryptApp).configRepository.stopQuickLock()
-            }
-        }
+        btnStopQuickLock.visibility = View.GONE
 
         btnAddSchedule.setOnClickListener {
             openScheduleEditor(null)
@@ -191,6 +192,8 @@ class MainActivity : AppCompatActivity() {
         (application as FocryptApp).configRepository.addListener(configListener)
         accessibilityManager?.addAccessibilityStateChangeListener(accessibilityStateListener)
         renderState()
+        uiHandler.removeCallbacks(refreshTicker)
+        uiHandler.postDelayed(refreshTicker, UI_REFRESH_INTERVAL_MS)
     }
 
     override fun onResume() {
@@ -199,6 +202,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        uiHandler.removeCallbacks(refreshTicker)
         (application as FocryptApp).configRepository.removeListener(configListener)
         accessibilityManager?.removeAccessibilityStateChangeListener(accessibilityStateListener)
         super.onStop()
@@ -209,23 +213,22 @@ class MainActivity : AppCompatActivity() {
             val id = result.getString(EXTRA_SCHEDULE_ID) ?: return@setFragmentResultListener
             val enabled = result.getBoolean(EXTRA_ENABLED, true)
             val app = application as FocryptApp
-            val schedule = app.configRepository.getConfig().schedules.firstOrNull { it.id == id }
+            val config = app.configRepository.getConfig()
+            val schedule = config.schedules.firstOrNull { it.id == id }
             if (schedule != null && !enabled) {
                 val lockState = ScheduleTighteningChecker.evaluateLockState(
                     schedule = schedule,
                     now = ZonedDateTime.now(),
                     evaluator = app.scheduleEvaluator,
+                    preStartLockMinutes = config.preStartLockMinutes,
                 )
                 if (lockState.isLocked) {
                     renderState()
-                    showScheduleLockToast(lockState)
+                    showScheduleLockToast(lockState, config.preStartLockMinutes)
                     return@setFragmentResultListener
                 }
             }
             app.configRepository.setScheduleEnabled(id, enabled)
-        }
-        supportFragmentManager.setFragmentResultListener(REQ_STOP_QUICK_LOCK, this) { _, _ ->
-            (application as FocryptApp).configRepository.stopQuickLock()
         }
     }
 
@@ -236,12 +239,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun showScheduleLockToast(lockState: ScheduleLockState) {
+    private fun showScheduleLockToast(lockState: ScheduleLockState, preStartLockMinutes: Int) {
         val message = when (lockState) {
             ScheduleLockState.Active -> getString(R.string.schedule_lock_toggle_active)
             is ScheduleLockState.StartingSoon -> getString(
                 R.string.schedule_lock_toggle_soon_format,
                 formatMinutesCeil(lockState.remainingMs),
+                preStartLockMinutes,
             )
             ScheduleLockState.Unlocked -> return
         }
@@ -293,6 +297,7 @@ class MainActivity : AppCompatActivity() {
                 schedule = schedule,
                 now = now,
                 evaluator = app.scheduleEvaluator,
+                preStartLockMinutes = config.preStartLockMinutes,
             )
         }
 
@@ -428,10 +433,8 @@ class MainActivity : AppCompatActivity() {
                 )
                 statusTitle.setText(R.string.status_active_title)
                 statusCard.visibility = View.GONE
-                val blockedSet = enforcing.flatMapTo(HashSet()) { it.blockedPackages }
-                activeQuickLock?.let { blockedSet.addAll(it.blockedPackages) }
-                val blockedAppsCount = blockedSet.size
-                val appWord = if (blockedAppsCount == 1) "app" else "apps"
+                val hasAllowlistSource = enforcing.any { it.blockMode == BlockMode.ALLOWLIST } ||
+                    activeQuickLock?.blockMode == BlockMode.ALLOWLIST
                 val sources = ArrayList<String>(enforcing.size + 1)
                 if (activeQuickLock != null) {
                     sources.add(getString(R.string.quick_lock_title))
@@ -439,8 +442,17 @@ class MainActivity : AppCompatActivity() {
                 for (sched in enforcing) {
                     sources.add(sched.name.ifBlank { getString(R.string.editor_default_name) })
                 }
-                val base = "Blocking $blockedAppsCount $appWord under: ${sources.joinToString(", ")}."
-                setHeaderStatus("Protected · $blockedAppsCount $appWord blocked", R.color.status_active_text)
+                val base = if (hasAllowlistSource) {
+                    setHeaderStatus("Protected · Allowlist active", R.color.status_active_text)
+                    "Allowlist active under: ${sources.joinToString(", ")}."
+                } else {
+                    val blockedSet = enforcing.flatMapTo(HashSet()) { it.blockedPackages }
+                    activeQuickLock?.let { blockedSet.addAll(it.blockedPackages) }
+                    val blockedAppsCount = blockedSet.size
+                    val appWord = if (blockedAppsCount == 1) "app" else "apps"
+                    setHeaderStatus("Protected · $blockedAppsCount $appWord blocked", R.color.status_active_text)
+                    "Blocking $blockedAppsCount $appWord under: ${sources.joinToString(", ")}."
+                }
                 statusBody.text = if (onBreakSchedules.isNotEmpty()) {
                     "$base (${onBreakSchedules.size} other schedule on break.)"
                 } else {
@@ -476,25 +488,34 @@ class MainActivity : AppCompatActivity() {
     private fun renderQuickLockCard(config: BlockerConfig) {
         val nowMs = System.currentTimeMillis()
         val activeQuickLock = config.quickLock?.takeIf { it.isActive(nowMs) }
+        btnStopQuickLock.visibility = View.GONE
         if (activeQuickLock != null) {
-            val modeLabel = when (activeQuickLock.blockMode) {
-                BlockMode.BLOCKLIST -> getString(R.string.quick_lock_mode_block)
-                BlockMode.ALLOWLIST -> getString(R.string.quick_lock_mode_allow)
+            val remainingText = formatMinutesCeil(activeQuickLock.remainingMs(nowMs))
+            quickLockStatusText.text = if (
+                activeQuickLock.blockMode == BlockMode.ALLOWLIST &&
+                activeQuickLock.blockedPackages.isEmpty()
+            ) {
+                getString(R.string.quick_lock_active_allowlist_all_format, remainingText)
+            } else {
+                val modeLabel = when (activeQuickLock.blockMode) {
+                    BlockMode.BLOCKLIST -> getString(R.string.quick_lock_mode_block)
+                    BlockMode.ALLOWLIST -> getString(R.string.quick_lock_mode_allow)
+                }
+                getString(
+                    R.string.quick_lock_active_format_with_mode,
+                    modeLabel,
+                    activeQuickLock.blockedPackages.size,
+                    remainingText,
+                )
             }
-            quickLockStatusText.text = getString(
-                R.string.quick_lock_active_format_with_mode,
-                modeLabel,
-                activeQuickLock.blockedPackages.size,
-                formatMinutesCeil(activeQuickLock.remainingMs(nowMs)),
-            )
             quickLockStatusText.setTextColor(ContextCompat.getColor(this, R.color.status_active_text))
-            btnStartQuickLock.visibility = View.GONE
-            btnStopQuickLock.visibility = View.VISIBLE
+            btnStartQuickLock.visibility = View.VISIBLE
+            btnStartQuickLock.setText(R.string.btn_tighten_quick_lock)
         } else {
             quickLockStatusText.setText(R.string.quick_lock_idle)
             quickLockStatusText.setTextColor(ContextCompat.getColor(this, R.color.text_muted))
             btnStartQuickLock.visibility = View.VISIBLE
-            btnStopQuickLock.visibility = View.GONE
+            btnStartQuickLock.setText(R.string.btn_start_quick_lock)
         }
     }
 
@@ -513,8 +534,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
+        private const val UI_REFRESH_INTERVAL_MS = 15_000L
         private const val REQ_TOGGLE_SCHEDULE = "req_toggle_schedule"
-        private const val REQ_STOP_QUICK_LOCK = "req_stop_quick_lock"
 
         private const val EXTRA_SCHEDULE_ID = "extra_schedule_id"
         private const val EXTRA_ENABLED = "extra_enabled"

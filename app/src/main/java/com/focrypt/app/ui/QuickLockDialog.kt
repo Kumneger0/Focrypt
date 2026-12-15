@@ -16,12 +16,16 @@ import com.focrypt.app.R
 import com.focrypt.app.data.InstalledAppsRepository
 import com.focrypt.app.domain.BlockMode
 import com.focrypt.app.domain.QuickLockSession
+import com.focrypt.app.domain.ScheduleTighteningChecker
+import kotlin.math.ceil
 
 class QuickLockDialog : DialogFragment() {
 
     private var initialMinutesText: String = DEFAULT_MINUTES_TEXT
     private val selectedPackages = LinkedHashSet<String>()
     private var blockMode: BlockMode = BlockMode.BLOCKLIST
+    private var isTighteningActive: Boolean = false
+    private var initialRemainingMinutesOnOpen: Int = 0
 
     private lateinit var editQuickLockMinutes: EditText
     private lateinit var quickLockAppsSummary: TextView
@@ -40,7 +44,9 @@ class QuickLockDialog : DialogFragment() {
             if (::quickLockAppsSummary.isInitialized) {
                 updateAppsSummary()
             }
-            if (::quickLockErrorText.isInitialized && selectedPackages.isNotEmpty()) {
+            if (::quickLockErrorText.isInitialized &&
+                (blockMode == BlockMode.ALLOWLIST || selectedPackages.isNotEmpty())
+            ) {
                 quickLockErrorText.visibility = View.GONE
             }
         }
@@ -51,8 +57,25 @@ class QuickLockDialog : DialogFragment() {
         if (savedInstanceState != null) {
             initialMinutesText = savedInstanceState.getString(STATE_MINUTES_TEXT, DEFAULT_MINUTES_TEXT)
             selectedPackages.addAll(savedInstanceState.getStringArrayList(STATE_PACKAGES).orEmpty())
+            blockMode = BlockMode.valueOf(
+                savedInstanceState.getString(STATE_BLOCK_MODE, BlockMode.BLOCKLIST.name),
+            )
+            isTighteningActive = savedInstanceState.getBoolean(STATE_TIGHTENING_ACTIVE, false)
+            initialRemainingMinutesOnOpen = savedInstanceState.getInt(STATE_INITIAL_REMAINING_MINUTES, 0)
         } else {
-            selectedPackages.addAll(arguments?.getStringArrayList(ARG_INITIAL_PACKAGES).orEmpty())
+            val app = requireActivity().application as FocryptApp
+            val nowMs = System.currentTimeMillis()
+            val activeSession = app.configRepository.getConfig().quickLock?.takeIf { it.isActive(nowMs) }
+            if (activeSession != null) {
+                isTighteningActive = true
+                blockMode = activeSession.blockMode
+                selectedPackages.addAll(activeSession.blockedPackages)
+                val remainingMin = ceil(activeSession.remainingMs(nowMs) / 60_000.0).toInt().coerceAtLeast(1)
+                initialRemainingMinutesOnOpen = remainingMin
+                initialMinutesText = remainingMin.toString()
+            } else {
+                selectedPackages.addAll(arguments?.getStringArrayList(ARG_INITIAL_PACKAGES).orEmpty())
+            }
         }
     }
 
@@ -63,19 +86,37 @@ class QuickLockDialog : DialogFragment() {
             if (::editQuickLockMinutes.isInitialized) editQuickLockMinutes.text.toString() else initialMinutesText,
         )
         outState.putStringArrayList(STATE_PACKAGES, ArrayList(selectedPackages))
+        outState.putString(STATE_BLOCK_MODE, blockMode.name)
+        outState.putBoolean(STATE_TIGHTENING_ACTIVE, isTighteningActive)
+        outState.putInt(STATE_INITIAL_REMAINING_MINUTES, initialRemainingMinutesOnOpen)
     }
 
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
         val view = layoutInflater.inflate(R.layout.dialog_quick_lock, null)
 
+        val dialogTitle: TextView = view.findViewById(R.id.quickLockDialogTitle)
+        val dialogSubtitle: TextView = view.findViewById(R.id.quickLockDialogSubtitle)
         editQuickLockMinutes = view.findViewById(R.id.editQuickLockMinutes)
         quickLockAppsSummary = view.findViewById(R.id.quickLockAppsSummary)
         checkAllowOnlyApps = view.findViewById(R.id.checkAllowOnlyApps)
+        quickLockErrorText = view.findViewById(R.id.quickLockErrorText)
+        val btnStart: Button = view.findViewById(R.id.btnQuickLockStart)
+
+        if (isTighteningActive) {
+            dialogTitle.setText(R.string.quick_lock_dialog_tighten_title)
+            dialogSubtitle.setText(R.string.quick_lock_dialog_tighten_subtitle)
+            btnStart.setText(R.string.btn_save)
+        } else {
+            dialogTitle.setText(R.string.quick_lock_dialog_title)
+            dialogSubtitle.setText(R.string.quick_lock_dialog_subtitle)
+            btnStart.setText(R.string.btn_start_quick_lock_action)
+        }
+
         checkAllowOnlyApps.isChecked = blockMode == BlockMode.ALLOWLIST
         checkAllowOnlyApps.setOnCheckedChangeListener { _, isChecked ->
             blockMode = if (isChecked) BlockMode.ALLOWLIST else BlockMode.BLOCKLIST
+            updateAppsSummary()
         }
-        quickLockErrorText = view.findViewById(R.id.quickLockErrorText)
 
         editQuickLockMinutes.setText(initialMinutesText)
         updateAppsSummary()
@@ -94,14 +135,43 @@ class QuickLockDialog : DialogFragment() {
         }
 
         view.findViewById<Button>(R.id.btnQuickLockSelectApps).setOnClickListener {
+            val app = requireActivity().application as FocryptApp
+            val activeSession = app.configRepository.getConfig().quickLock
+                ?.takeIf { it.isActive(System.currentTimeMillis()) }
+            val lockedSelected = if (
+                activeSession != null &&
+                activeSession.blockMode == BlockMode.BLOCKLIST &&
+                blockMode == BlockMode.BLOCKLIST
+            ) {
+                activeSession.blockedPackages
+            } else {
+                emptySet()
+            }
+            val allowedToSelect = if (
+                activeSession != null &&
+                blockMode == BlockMode.ALLOWLIST
+            ) {
+                if (activeSession.blockMode == BlockMode.ALLOWLIST) {
+                    activeSession.blockedPackages
+                } else {
+                    emptySet()
+                }
+            } else {
+                null
+            }
             appPickerLauncher.launch(
-                AppPickerActivity.createIntent(requireContext(), selectedPackages),
+                AppPickerActivity.createIntent(
+                    context = requireContext(),
+                    initialPackages = selectedPackages,
+                    lockedSelectedPackages = lockedSelected,
+                    allowedToSelectPackages = allowedToSelect,
+                ),
             )
         }
 
         view.findViewById<Button>(R.id.btnQuickLockCancel).setOnClickListener { dismiss() }
 
-        view.findViewById<Button>(R.id.btnQuickLockStart).setOnClickListener {
+        btnStart.setOnClickListener {
             val minutes = editQuickLockMinutes.text.toString().trim().toIntOrNull()
             if (minutes == null ||
                 minutes !in QuickLockSession.MIN_DURATION_MINUTES..QuickLockSession.MAX_DURATION_MINUTES
@@ -110,15 +180,41 @@ class QuickLockDialog : DialogFragment() {
                 quickLockErrorText.visibility = View.VISIBLE
                 return@setOnClickListener
             }
-            if (selectedPackages.isEmpty()) {
+            if (blockMode == BlockMode.BLOCKLIST && selectedPackages.isEmpty()) {
                 quickLockErrorText.setText(R.string.quick_lock_error_apps)
                 quickLockErrorText.visibility = View.VISIBLE
                 return@setOnClickListener
             }
+
+            val app = requireActivity().application as FocryptApp
+            val nowMs = System.currentTimeMillis()
+            val activeSession = app.configRepository.getConfig().quickLock?.takeIf { it.isActive(nowMs) }
+            if (activeSession != null) {
+                val computedEndsAt = nowMs + minutes * 60_000L
+                val targetEndsAt = if (minutes >= initialRemainingMinutesOnOpen) {
+                    maxOf(activeSession.endsAtEpochMs, computedEndsAt)
+                } else {
+                    computedEndsAt
+                }
+                if (!ScheduleTighteningChecker.isStrictTighteningQuickLock(
+                        existing = activeSession,
+                        updatedPackages = selectedPackages,
+                        updatedMode = blockMode,
+                        updatedEndsAtEpochMs = targetEndsAt,
+                    )
+                ) {
+                    quickLockErrorText.setText(R.string.quick_lock_error_weaken)
+                    quickLockErrorText.visibility = View.VISIBLE
+                    return@setOnClickListener
+                }
+                quickLockErrorText.visibility = View.GONE
+                app.configRepository.tightenQuickLock(selectedPackages, blockMode, targetEndsAt)
+                dismiss()
+                return@setOnClickListener
+            }
+
             quickLockErrorText.visibility = View.GONE
-            (requireActivity().application as FocryptApp)
-                .configRepository
-                .startQuickLock(selectedPackages, blockMode, minutes)
+            app.configRepository.startQuickLock(selectedPackages, blockMode, minutes, nowMs)
             dismiss()
         }
 
@@ -131,7 +227,13 @@ class QuickLockDialog : DialogFragment() {
     private fun updateAppsSummary() {
         val ctx = context ?: return
         if (selectedPackages.isEmpty()) {
-            quickLockAppsSummary.setText(R.string.editor_apps_none)
+            quickLockAppsSummary.setText(
+                if (blockMode == BlockMode.ALLOWLIST) {
+                    R.string.editor_apps_allowlist_none
+                } else {
+                    R.string.editor_apps_none
+                },
+            )
             return
         }
         val labels = selectedPackages
@@ -153,6 +255,9 @@ class QuickLockDialog : DialogFragment() {
         private const val ARG_INITIAL_PACKAGES = "arg_initial_packages"
         private const val STATE_MINUTES_TEXT = "state_minutes_text"
         private const val STATE_PACKAGES = "state_packages"
+        private const val STATE_BLOCK_MODE = "state_block_mode"
+        private const val STATE_TIGHTENING_ACTIVE = "state_tightening_active"
+        private const val STATE_INITIAL_REMAINING_MINUTES = "state_initial_remaining_minutes"
 
         fun newInstance(initialPackages: Collection<String> = emptyList()): QuickLockDialog {
             return QuickLockDialog().apply {

@@ -3,6 +3,16 @@ package com.focrypt.app.domain
 import java.time.Duration
 import java.time.ZonedDateTime
 
+enum class WeakeningReason {
+    DISABLED,
+    REMOVED_BLOCKED_APPS,
+    ADDED_ALLOWED_APPS,
+    CHANGED_MODE,
+    REMOVED_DAYS,
+    SHORTENED_WINDOW,
+    LOOSENED_BREAKS,
+}
+
 sealed class ScheduleLockState {
     data object Unlocked : ScheduleLockState()
     data object Active : ScheduleLockState()
@@ -20,22 +30,25 @@ sealed class ScheduleChangePolicy {
 
 object ScheduleTighteningChecker {
 
-    const val PRE_START_LOCK_WINDOW_MS = 30L * 60_000L
-
     fun evaluateLockState(
         schedule: BlockSchedule,
         now: ZonedDateTime,
         evaluator: ScheduleEvaluator = ScheduleEvaluator(),
+        preStartLockMinutes: Int = BlockerConfig.DEFAULT_PRE_START_LOCK_MINUTES,
     ): ScheduleLockState {
-        if (!schedule.enabled || schedule.daysOfWeek.isEmpty()) {
+        if (!schedule.enabled || schedule.daysOfWeek.isEmpty() || !schedule.hasBlockingEffect) {
             return ScheduleLockState.Unlocked
         }
         if (evaluator.isScheduleActive(schedule, now)) {
             return ScheduleLockState.Active
         }
+        val windowMs = preStartLockMinutes.coerceAtLeast(0) * 60_000L
+        if (windowMs <= 0L) {
+            return ScheduleLockState.Unlocked
+        }
         val nextStart = evaluator.nextStartInstant(schedule, now) ?: return ScheduleLockState.Unlocked
         val remainingMs = Duration.between(now, nextStart).toMillis()
-        return if (remainingMs in 1L until PRE_START_LOCK_WINDOW_MS) {
+        return if (remainingMs in 1L until windowMs) {
             ScheduleLockState.StartingSoon(remainingMs)
         } else {
             ScheduleLockState.Unlocked
@@ -52,7 +65,7 @@ object ScheduleTighteningChecker {
         if (targetEnabled || !schedule.enabled) {
             return ScheduleChangePolicy.Allowed
         }
-        val lockState = evaluateLockState(schedule, now, evaluator)
+        val lockState = evaluateLockState(schedule, now, evaluator, config.preStartLockMinutes)
         if (lockState.isLocked) {
             return ScheduleChangePolicy.BlockedByScheduleLock(lockState)
         }
@@ -73,7 +86,7 @@ object ScheduleTighteningChecker {
         if (isStrictTighteningEdit(existing, updated)) {
             return ScheduleChangePolicy.Allowed
         }
-        val lockState = evaluateLockState(existing, now, evaluator)
+        val lockState = evaluateLockState(existing, now, evaluator, config.preStartLockMinutes)
         if (lockState.isLocked) {
             return ScheduleChangePolicy.BlockedByScheduleLock(lockState)
         }
@@ -90,7 +103,7 @@ object ScheduleTighteningChecker {
         now: ZonedDateTime,
         evaluator: ScheduleEvaluator = ScheduleEvaluator(),
     ): ScheduleChangePolicy {
-        val lockState = evaluateLockState(existing, now, evaluator)
+        val lockState = evaluateLockState(existing, now, evaluator, config.preStartLockMinutes)
         if (lockState.isLocked) {
             return ScheduleChangePolicy.BlockedByScheduleLock(lockState)
         }
@@ -106,10 +119,11 @@ object ScheduleTighteningChecker {
         replacementSchedules: List<BlockSchedule>,
         now: ZonedDateTime,
         evaluator: ScheduleEvaluator = ScheduleEvaluator(),
+        preStartLockMinutes: Int = BlockerConfig.DEFAULT_PRE_START_LOCK_MINUTES,
     ): Pair<BlockSchedule, ScheduleLockState>? {
         val replacementsById = replacementSchedules.associateBy { it.id }
         for (existing in currentSchedules) {
-            val lockState = evaluateLockState(existing, now, evaluator)
+            val lockState = evaluateLockState(existing, now, evaluator, preStartLockMinutes)
             if (!lockState.isLocked) continue
             val replacement = replacementsById[existing.id]
             if (replacement == null || !isStrictTighteningEdit(existing, replacement)) {
@@ -117,6 +131,116 @@ object ScheduleTighteningChecker {
             }
         }
         return null
+    }
+
+    fun hasAnyBlockingSessionOrLock(
+        config: BlockerConfig,
+        now: ZonedDateTime,
+        evaluator: ScheduleEvaluator = ScheduleEvaluator(),
+    ): Boolean {
+        val nowEpochMs = now.toInstant().toEpochMilli()
+        if (config.quickLock?.isActive(nowEpochMs) == true) {
+            return true
+        }
+        return config.schedules.any { schedule ->
+            evaluateLockState(schedule, now, evaluator, config.preStartLockMinutes).isLocked
+        }
+    }
+
+    fun evaluatePreStartLockChangePolicy(
+        config: BlockerConfig,
+        targetMinutes: Int,
+        now: ZonedDateTime,
+        evaluator: ScheduleEvaluator = ScheduleEvaluator(),
+    ): ScheduleChangePolicy {
+        if (targetMinutes >= config.preStartLockMinutes) {
+            return ScheduleChangePolicy.Allowed
+        }
+        val lockedStates = config.schedules.map { schedule ->
+            evaluateLockState(schedule, now, evaluator, config.preStartLockMinutes)
+        }.filter { it.isLocked }
+        if (lockedStates.isNotEmpty()) {
+            val preferred = lockedStates.firstOrNull { it is ScheduleLockState.Active }
+                ?: lockedStates.first()
+            return ScheduleChangePolicy.BlockedByScheduleLock(preferred)
+        }
+        return if (config.tamperConfig.isLocked()) {
+            ScheduleChangePolicy.RequiresPasscode
+        } else {
+            ScheduleChangePolicy.Allowed
+        }
+    }
+
+    fun evaluateActiveTamperGuardChangePolicy(
+        config: BlockerConfig,
+        targetEnabled: Boolean,
+        now: ZonedDateTime,
+        evaluator: ScheduleEvaluator = ScheduleEvaluator(),
+    ): ScheduleChangePolicy {
+        if (targetEnabled) {
+            return ScheduleChangePolicy.Allowed
+        }
+        if (hasAnyBlockingSessionOrLock(config, now, evaluator)) {
+            return ScheduleChangePolicy.BlockedByScheduleLock(ScheduleLockState.Active)
+        }
+        return if (config.tamperConfig.isLocked()) {
+            ScheduleChangePolicy.RequiresPasscode
+        } else {
+            ScheduleChangePolicy.Allowed
+        }
+    }
+
+    fun isStrictTighteningQuickLock(
+        existing: QuickLockSession,
+        updatedPackages: Set<String>,
+        updatedMode: BlockMode,
+        updatedEndsAtEpochMs: Long,
+    ): Boolean {
+        if (updatedEndsAtEpochMs < existing.endsAtEpochMs) {
+            return false
+        }
+        return doPackagesTighten(existing.blockMode, existing.blockedPackages, updatedMode, updatedPackages)
+    }
+
+    /**
+     * Returns all reasons why [updated] weakens [existing], or an empty list if [updated]
+     * is at least as strict as [existing] in every dimension.
+     */
+    fun findWeakeningReasons(existing: BlockSchedule, updated: BlockSchedule): List<WeakeningReason> {
+        val reasons = ArrayList<WeakeningReason>(4)
+        if (existing.enabled && !updated.enabled) {
+            reasons.add(WeakeningReason.DISABLED)
+        }
+        when (existing.blockMode to updated.blockMode) {
+            BlockMode.BLOCKLIST to BlockMode.BLOCKLIST -> {
+                if (!updated.blockedPackages.containsAll(existing.blockedPackages)) {
+                    reasons.add(WeakeningReason.REMOVED_BLOCKED_APPS)
+                }
+            }
+            BlockMode.ALLOWLIST to BlockMode.ALLOWLIST -> {
+                if (!existing.blockedPackages.containsAll(updated.blockedPackages)) {
+                    reasons.add(WeakeningReason.ADDED_ALLOWED_APPS)
+                }
+            }
+            BlockMode.BLOCKLIST to BlockMode.ALLOWLIST -> {
+                if (!existing.blockedPackages.none { it in updated.blockedPackages }) {
+                    reasons.add(WeakeningReason.ADDED_ALLOWED_APPS)
+                }
+            }
+            BlockMode.ALLOWLIST to BlockMode.BLOCKLIST -> {
+                reasons.add(WeakeningReason.CHANGED_MODE)
+            }
+        }
+        if (!updated.daysOfWeek.containsAll(existing.daysOfWeek)) {
+            reasons.add(WeakeningReason.REMOVED_DAYS)
+        }
+        if (!isTimeWindowAtLeastAsStrict(existing, updated)) {
+            reasons.add(WeakeningReason.SHORTENED_WINDOW)
+        }
+        if (!areBreaksAtLeastAsStrict(existing, updated)) {
+            reasons.add(WeakeningReason.LOOSENED_BREAKS)
+        }
+        return reasons
     }
 
     /**
@@ -127,29 +251,25 @@ object ScheduleTighteningChecker {
      * In ALLOWLIST mode, tightening means allowing FEWER apps (subset).
      */
     fun isStrictTighteningEdit(existing: BlockSchedule, updated: BlockSchedule): Boolean {
-        if (existing.enabled && !updated.enabled) {
-            return false
-        }
-        val packagesTighten = when (existing.blockMode to updated.blockMode) {
+        return findWeakeningReasons(existing, updated).isEmpty()
+    }
+
+    private fun doPackagesTighten(
+        existingMode: BlockMode,
+        existingPackages: Set<String>,
+        updatedMode: BlockMode,
+        updatedPackages: Set<String>,
+    ): Boolean {
+        return when (existingMode to updatedMode) {
             BlockMode.BLOCKLIST to BlockMode.BLOCKLIST ->
-                updated.blockedPackages.containsAll(existing.blockedPackages)
+                updatedPackages.containsAll(existingPackages)
             BlockMode.ALLOWLIST to BlockMode.ALLOWLIST ->
-                existing.blockedPackages.containsAll(updated.blockedPackages)
+                existingPackages.containsAll(updatedPackages)
             BlockMode.BLOCKLIST to BlockMode.ALLOWLIST ->
-                existing.blockedPackages.none { it in updated.blockedPackages }
+                existingPackages.none { it in updatedPackages }
             BlockMode.ALLOWLIST to BlockMode.BLOCKLIST -> false
             else -> false
         }
-        if (!packagesTighten) {
-            return false
-        }
-        if (!updated.daysOfWeek.containsAll(existing.daysOfWeek)) {
-            return false
-        }
-        if (!isTimeWindowAtLeastAsStrict(existing, updated)) {
-            return false
-        }
-        return areBreaksAtLeastAsStrict(existing, updated)
     }
 
     private fun isTimeWindowAtLeastAsStrict(existing: BlockSchedule, updated: BlockSchedule): Boolean {

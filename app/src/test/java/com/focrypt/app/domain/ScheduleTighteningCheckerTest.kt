@@ -396,6 +396,144 @@ class ScheduleTighteningCheckerTest {
         )
     }
 
+    @Test
+    fun emptyBlocklistDoesNotLockWhileEmptyAllowlistLocksAndRespectsCustomBuffer() {
+        val emptyBlocklist = base.copy(blockMode = BlockMode.BLOCKLIST, blockedPackages = emptySet())
+        val emptyAllowlist = base.copy(blockMode = BlockMode.ALLOWLIST, blockedPackages = emptySet())
+        val activeTime = atUtc(2026, 12, 14, 10, 0)
+        val fortyFiveMinBefore = atUtc(2026, 12, 14, 8, 15)
+        val tenMinBefore = atUtc(2026, 12, 14, 8, 50)
+
+        assertEquals(
+            ScheduleLockState.Unlocked,
+            ScheduleTighteningChecker.evaluateLockState(emptyBlocklist, activeTime),
+        )
+        assertEquals(
+            ScheduleLockState.Active,
+            ScheduleTighteningChecker.evaluateLockState(emptyAllowlist, activeTime),
+        )
+        // Custom pre-start buffer: 60 min locks at 45 min before; 0 min unlocks at 10 min before
+        assertEquals(
+            ScheduleLockState.StartingSoon(45L * 60_000L),
+            ScheduleTighteningChecker.evaluateLockState(base, fortyFiveMinBefore, preStartLockMinutes = 60),
+        )
+        assertEquals(
+            ScheduleLockState.Unlocked,
+            ScheduleTighteningChecker.evaluateLockState(base, tenMinBefore, preStartLockMinutes = 0),
+        )
+    }
+
+    @Test
+    fun findWeakeningReasonsReportsExactDimensions() {
+        val reasons = ScheduleTighteningChecker.findWeakeningReasons(
+            base,
+            base.copy(
+                enabled = false,
+                blockedPackages = emptySet(),
+                daysOfWeek = setOf(DayOfWeek.MONDAY),
+                startMinuteOfDay = 10 * 60,
+                breakDurationMinutes = 15,
+            ),
+        )
+        assertEquals(
+            setOf(
+                WeakeningReason.DISABLED,
+                WeakeningReason.REMOVED_BLOCKED_APPS,
+                WeakeningReason.REMOVED_DAYS,
+                WeakeningReason.SHORTENED_WINDOW,
+                WeakeningReason.LOOSENED_BREAKS,
+            ),
+            reasons.toSet(),
+        )
+        assertEquals(
+            listOf(WeakeningReason.CHANGED_MODE),
+            ScheduleTighteningChecker.findWeakeningReasons(
+                base.copy(blockMode = BlockMode.ALLOWLIST),
+                base.copy(blockMode = BlockMode.BLOCKLIST),
+            ),
+        )
+    }
+
+    @Test
+    fun quickLockTighteningAndSettingsProtectionPoliciesEnforceRules() {
+        val nowMs = 1_700_000_000_000L
+        val session = QuickLockSession(
+            blockedPackages = setOf("com.a"),
+            blockMode = BlockMode.BLOCKLIST,
+            endsAtEpochMs = nowMs + 60 * 60_000L,
+        )
+        assertTrue(
+            ScheduleTighteningChecker.isStrictTighteningQuickLock(
+                existing = session,
+                updatedPackages = setOf("com.a", "com.b"),
+                updatedMode = BlockMode.BLOCKLIST,
+                updatedEndsAtEpochMs = nowMs + 90 * 60_000L,
+            ),
+        )
+        assertFalse(
+            ScheduleTighteningChecker.isStrictTighteningQuickLock(
+                existing = session,
+                updatedPackages = setOf("com.a"),
+                updatedMode = BlockMode.BLOCKLIST,
+                updatedEndsAtEpochMs = nowMs + 30 * 60_000L,
+            ),
+        )
+        assertFalse(
+            ScheduleTighteningChecker.isStrictTighteningQuickLock(
+                existing = session,
+                updatedPackages = emptySet(),
+                updatedMode = BlockMode.BLOCKLIST,
+                updatedEndsAtEpochMs = nowMs + 60 * 60_000L,
+            ),
+        )
+
+        val unlockedTime = atUtc(2026, 12, 14, 8, 0)
+        val activeTime = atUtc(2026, 12, 14, 10, 0)
+
+        // Increasing pre-start buffer is always allowed; lowering while active is blocked even without tamper
+        assertEquals(
+            ScheduleChangePolicy.Allowed,
+            ScheduleTighteningChecker.evaluatePreStartLockChangePolicy(lockedConfig, 60, activeTime),
+        )
+        assertTrue(
+            ScheduleTighteningChecker.evaluatePreStartLockChangePolicy(unlockedConfig, 15, activeTime)
+                is ScheduleChangePolicy.BlockedByScheduleLock,
+        )
+        assertEquals(
+            ScheduleChangePolicy.RequiresPasscode,
+            ScheduleTighteningChecker.evaluatePreStartLockChangePolicy(lockedConfig, 15, unlockedTime),
+        )
+        assertEquals(
+            ScheduleChangePolicy.Allowed,
+            ScheduleTighteningChecker.evaluatePreStartLockChangePolicy(unlockedConfig, 15, unlockedTime),
+        )
+
+        // Disabling active guard while schedule or QuickLock is active is blocked even without tamper
+        assertTrue(
+            ScheduleTighteningChecker.evaluateActiveTamperGuardChangePolicy(unlockedConfig, false, activeTime)
+                is ScheduleChangePolicy.BlockedByScheduleLock,
+        )
+        val quickLockConfig = BlockerConfig(
+            quickLock = QuickLockSession(
+                blockedPackages = emptySet(),
+                blockMode = BlockMode.ALLOWLIST,
+                endsAtEpochMs = unlockedTime.toInstant().toEpochMilli() + 600_000L,
+            ),
+        )
+        assertTrue(
+            ScheduleTighteningChecker.evaluateActiveTamperGuardChangePolicy(quickLockConfig, false, unlockedTime)
+                is ScheduleChangePolicy.BlockedByScheduleLock,
+        )
+        assertEquals(
+            ScheduleChangePolicy.RequiresPasscode,
+            ScheduleTighteningChecker.evaluateActiveTamperGuardChangePolicy(lockedConfig, false, unlockedTime),
+        )
+        assertEquals(
+            ScheduleChangePolicy.Allowed,
+            ScheduleTighteningChecker.evaluateActiveTamperGuardChangePolicy(unlockedConfig, false, unlockedTime),
+        )
+    }
+
     private fun atUtc(year: Int, month: Int, day: Int, hour: Int, minute: Int): ZonedDateTime {
         return ZonedDateTime.of(year, month, day, hour, minute, 0, 0, utc)
     }

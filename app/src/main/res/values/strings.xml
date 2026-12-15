@@ -35,17 +35,22 @@
     <string name="quick_lock_idle">Lock distracting apps on demand</string>
     <string name="quick_lock_active_format">Locking %1$d app(s) · %2$s left</string>
     <string name="quick_lock_active_format_with_mode">%1$s %2$d app(s) · %3$s left</string>
+    <string name="quick_lock_active_allowlist_all_format">Block all apps · %1$s left</string>
     <string name="quick_lock_mode_block">Block</string>
     <string name="quick_lock_mode_allow">Allow</string>
     <string name="btn_start_quick_lock">Start</string>
+    <string name="btn_tighten_quick_lock">Tighten</string>
     <string name="btn_stop_quick_lock">Stop Lock</string>
     <string name="quick_lock_dialog_title">Quick Focus Lock</string>
-    <string name="quick_lock_dialog_subtitle">Block selected apps immediately for a fixed duration. Stopping early requires your Tamper Protection passcode.</string>
+    <string name="quick_lock_dialog_subtitle">Block selected apps immediately for a fixed duration. Once started, Quick Focus Lock cannot be stopped early.</string>
+    <string name="quick_lock_dialog_tighten_title">Tighten Quick Focus Lock</string>
+    <string name="quick_lock_dialog_tighten_subtitle">Quick Focus Lock is active and cannot be stopped early. You can extend its duration or make app blocking stricter.</string>
     <string name="quick_lock_duration_label">Duration (minutes)</string>
     <string name="quick_lock_minutes_hint">Minutes (1–1440)</string>
     <string name="quick_lock_apps_label">Apps to lock</string>
     <string name="quick_lock_error_duration">Enter a duration between 1 and 1440 minutes.</string>
     <string name="quick_lock_error_apps">Select at least one app to lock.</string>
+    <string name="quick_lock_error_weaken">Active Quick Focus Lock can only be made stricter (equal or longer time, and stricter apps).</string>
     <string name="btn_start_quick_lock_action">Start Lock</string>
     <string name="quick_lock_blocked_summary_format">Quick Focus Lock (%1$s left)</string>
     <string name="tamper_verify_stop_quick_lock">Enter the passcode to stop Quick Focus Lock early.</string>
@@ -57,7 +62,7 @@
     <string name="badge_starts_soon_format">Starts in %1$s</string>
     <string name="badge_on_break">On break</string>
     <string name="schedule_lock_toggle_active">Cannot disable an active schedule.</string>
-    <string name="schedule_lock_toggle_soon_format">Cannot disable — schedule starts in %1$s (locked within 30 min of start).</string>
+    <string name="schedule_lock_toggle_soon_format">Cannot disable — schedule starts in %1$s (locked within %2$d min of start).</string>
 
     <string name="settings_title">Settings</string>
     <string name="settings_system_title">Protection &amp; Permissions</string>
@@ -69,6 +74,16 @@
     <string name="settings_status_disabled">Disabled</string>
     <string name="settings_watchdog_label">Service Stopped Alert</string>
     <string name="settings_watchdog_hint">Notify if Android stops Focrypt\'s Accessibility Service while protection is armed.</string>
+    <string name="settings_lock_buffer_label">Pre-start schedule lock</string>
+    <string name="settings_lock_buffer_hint">Prevent weakening or disabling a schedule right before it starts.</string>
+    <string name="settings_lock_buffer_off">Off</string>
+    <string name="settings_lock_buffer_15m">15m</string>
+    <string name="settings_lock_buffer_30m">30m</string>
+    <string name="settings_lock_buffer_60m">1h</string>
+    <string name="settings_active_guard_label">Guard Settings while blocking</string>
+    <string name="settings_active_guard_hint">Block Force Stop, Uninstall, Accessibility changes, and Date &amp; Time during active blocks even without a passcode.</string>
+    <string name="settings_lock_change_blocked">Cannot weaken this protection while a schedule or Quick Focus Lock is active or starting soon.</string>
+    <string name="tamper_verify_weaken_settings">Enter the passcode to lower schedule lock protection.</string>
     <string name="watchdog_channel_name">Protection Watchdog</string>
     <string name="watchdog_channel_desc">Alerts when Focrypt\'s Accessibility Service stops unexpectedly.</string>
     <string name="watchdog_notif_title">Focrypt protection stopped</string>
@@ -85,13 +100,14 @@
     <string name="backup_restore_success">Restored %1$d schedule(s).</string>
     <string name="backup_restore_invalid">Invalid backup file — no changes were made.</string>
     <string name="backup_restore_blocked_active">Cannot restore backup while a schedule is active.</string>
-    <string name="backup_restore_blocked_soon_format">Cannot restore backup — a schedule starts in %1$s (locked within 30 min of start).</string>
+    <string name="backup_restore_blocked_soon_format">Cannot restore backup — a schedule starts in %1$s (locked within %2$d min of start).</string>
     <string name="settings_footer">Focrypt v%1$s · Offline · Zero network permissions</string>
 
     <string name="picker_title">Select Apps</string>
     <string name="picker_done">Done</string>
     <string name="picker_search_hint">Search installed apps</string>
     <string name="picker_empty">No matching launchable apps found.</string>
+    <string name="picker_locked_toast">Locked while active — you can only make blocking stricter.</string>
     <string name="cd_back">Back</string>
 
     <string name="editor_new_title">New Schedule</string>
@@ -104,6 +120,7 @@
     <string name="editor_days_error">Select at least one day of the week.</string>
     <string name="editor_apps_label">Apps blocked by this schedule</string>
     <string name="editor_apps_none">No apps selected yet</string>
+    <string name="editor_apps_allowlist_none">Block all apps (0 allowed)</string>
     <string name="editor_select_apps">Select Apps</string>
     <string name="editor_block_mode_label">App mode</string>
     <string name="editor_allow_only_apps">Allow only these apps (block everything else)</string>
@@ -114,9 +131,18 @@
     <string name="editor_break_error">Enter break (1–180 min) and interval (3–1440 min).</string>
     <string name="editor_break_ratio_error_format">Break can be at most 1/3 of the interval (max %1$d min every %2$d min).</string>
     <string name="editor_lock_notice_active">Schedule is active — you can only make it stricter (such as adding apps or extending hours) until it ends.</string>
-    <string name="editor_lock_notice_soon_format">Starts in %1$s — locked within 30 min of start. Only stricter changes are allowed until it ends.</string>
+    <string name="editor_lock_notice_soon_format">Starts in %1$s — locked within %2$d min of start. Only stricter changes are allowed until it ends.</string>
     <string name="editor_lock_error_active">Cannot weaken or delete an active schedule. Only stricter changes are allowed.</string>
-    <string name="editor_lock_error_soon_format">Cannot weaken or delete within 30 min of start (%1$s left). Only stricter changes are allowed.</string>
+    <string name="editor_lock_error_active_reasons_format">Cannot weaken an active schedule (%1$s). Only stricter changes are allowed.</string>
+    <string name="editor_lock_error_soon_format">Cannot weaken or delete within %2$d min of start (%1$s left). Only stricter changes are allowed.</string>
+    <string name="editor_lock_error_soon_reasons_format">Cannot weaken within %3$d min of start (%1$s left: %2$s). Only stricter changes are allowed.</string>
+    <string name="weaken_reason_disabled">disabled schedule</string>
+    <string name="weaken_reason_removed_blocked_apps">removed blocked apps</string>
+    <string name="weaken_reason_added_allowed_apps">added allowed apps</string>
+    <string name="weaken_reason_changed_mode">switched allowlist to blocklist</string>
+    <string name="weaken_reason_removed_days">removed active days</string>
+    <string name="weaken_reason_shortened_window">shortened time window</string>
+    <string name="weaken_reason_loosened_breaks">loosened breaks</string>
     <string name="btn_save">Save</string>
     <string name="btn_cancel">Cancel</string>
     <string name="btn_delete">Delete</string>

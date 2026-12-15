@@ -29,6 +29,7 @@ object ConfigSerializer {
     private const val KEY_QUICK_LOCK = "quickLock"
     private const val KEY_QUICK_LOCK_ENDS_AT = "endsAtEpochMs"
     private const val KEY_WATCHDOG_ALERTS_ENABLED = "watchdogAlertsEnabled"
+    private const val KEY_PRE_START_LOCK_MINUTES = "preStartLockMinutes"
 
     private const val KEY_ID = "id"
     private const val KEY_NAME = "name"
@@ -45,6 +46,7 @@ object ConfigSerializer {
     private const val KEY_BLOCK_DATE_TIME = "blockDateAndTime"
     private const val KEY_BLOCK_LANGUAGE = "blockLanguageSettings"
     private const val KEY_BLOCK_APP_STORES = "blockAppStores"
+    private const val KEY_GUARD_DURING_ACTIVE_LOCK = "guardDuringActiveLock"
     private const val KEY_FAILED_PASSCODE_ATTEMPTS = "failedPasscodeAttempts"
     private const val KEY_PASSCODE_LOCKOUT_UNTIL = "passcodeLockoutUntilEpochMs"
 
@@ -65,6 +67,7 @@ object ConfigSerializer {
         tamperObj.put(KEY_BLOCK_DATE_TIME, tamper.blockDateAndTime)
         tamperObj.put(KEY_BLOCK_LANGUAGE, tamper.blockLanguageSettings)
         tamperObj.put(KEY_BLOCK_APP_STORES, tamper.blockAppStores)
+        tamperObj.put(KEY_GUARD_DURING_ACTIVE_LOCK, tamper.guardDuringActiveLock)
         tamperObj.put(KEY_FAILED_PASSCODE_ATTEMPTS, tamper.failedPasscodeAttempts)
         tamperObj.put(KEY_PASSCODE_LOCKOUT_UNTIL, tamper.passcodeLockoutUntilEpochMs)
         root.put(KEY_TAMPER, tamperObj)
@@ -95,6 +98,7 @@ object ConfigSerializer {
         }
 
         root.put(KEY_WATCHDOG_ALERTS_ENABLED, config.watchdogAlertsEnabled)
+        root.put(KEY_PRE_START_LOCK_MINUTES, config.preStartLockMinutes)
 
         return root.toString()
     }
@@ -151,6 +155,10 @@ object ConfigSerializer {
             val breakStates = parseBreakStates(root.optJSONObject(KEY_BREAK_STATES))
             val quickLock = parseQuickLock(root.optJSONObject(KEY_QUICK_LOCK))
             val watchdogAlerts = root.optBoolean(KEY_WATCHDOG_ALERTS_ENABLED, false)
+            val preStartLockMinutes = root.optInt(
+                KEY_PRE_START_LOCK_MINUTES,
+                BlockerConfig.DEFAULT_PRE_START_LOCK_MINUTES,
+            ).coerceIn(0, BlockerConfig.MAX_PRE_START_LOCK_MINUTES)
 
             BlockerConfig(
                 schedules = schedules.toList(),
@@ -158,6 +166,7 @@ object ConfigSerializer {
                 breakStates = breakStates,
                 quickLock = quickLock,
                 watchdogAlertsEnabled = watchdogAlerts,
+                preStartLockMinutes = preStartLockMinutes,
             )
         } catch (_: Exception) {
             BlockerConfig()
@@ -220,6 +229,7 @@ object ConfigSerializer {
             blockDateAndTime = obj.optBoolean(KEY_BLOCK_DATE_TIME, true),
             blockLanguageSettings = obj.optBoolean(KEY_BLOCK_LANGUAGE, true),
             blockAppStores = obj.optBoolean(KEY_BLOCK_APP_STORES, false),
+            guardDuringActiveLock = obj.optBoolean(KEY_GUARD_DURING_ACTIVE_LOCK, true),
             failedPasscodeAttempts = obj.optInt(KEY_FAILED_PASSCODE_ATTEMPTS, 0).coerceAtLeast(0),
             passcodeLockoutUntilEpochMs = obj.optLong(KEY_PASSCODE_LOCKOUT_UNTIL, 0L).coerceAtLeast(0L),
         )

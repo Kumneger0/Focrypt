@@ -14,6 +14,7 @@ import android.view.accessibility.AccessibilityManager
 import android.widget.Button
 import android.widget.ImageButton
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -26,6 +27,7 @@ import com.focrypt.app.admin.SystemSecurityStatusHelper
 import com.focrypt.app.data.BackupParseResult
 import com.focrypt.app.data.ConfigSerializer
 import com.focrypt.app.domain.BlockerConfig
+import com.focrypt.app.domain.ScheduleChangePolicy
 import com.focrypt.app.domain.ScheduleLockState
 import com.focrypt.app.domain.ScheduleTighteningChecker
 import com.focrypt.app.domain.formatMinutesCeil
@@ -42,6 +44,11 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var settingsBatteryBadge: TextView
     private lateinit var tamperBatteryHint: TextView
     private lateinit var switchWatchdogAlerts: SwitchCompat
+    private lateinit var btnLockBufferOff: Button
+    private lateinit var btnLockBuffer15m: Button
+    private lateinit var btnLockBuffer30m: Button
+    private lateinit var btnLockBuffer60m: Button
+    private lateinit var switchActiveTamperGuard: SwitchCompat
 
     private lateinit var tamperAdminBadge: TextView
     private lateinit var tamperBody: TextView
@@ -55,6 +62,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private var restoreAuthorizedForNextPick: Boolean = false
     private var isUpdatingWatchdogSwitch: Boolean = false
+    private var isUpdatingActiveGuardSwitch: Boolean = false
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -108,6 +116,47 @@ class SettingsActivity : AppCompatActivity() {
         settingsBatteryBadge = findViewById(R.id.settingsBatteryBadge)
         tamperBatteryHint = findViewById(R.id.tamperBatteryHint)
         switchWatchdogAlerts = findViewById(R.id.switchWatchdogAlerts)
+        btnLockBufferOff = findViewById(R.id.btnLockBufferOff)
+        btnLockBuffer15m = findViewById(R.id.btnLockBuffer15m)
+        btnLockBuffer30m = findViewById(R.id.btnLockBuffer30m)
+        btnLockBuffer60m = findViewById(R.id.btnLockBuffer60m)
+        switchActiveTamperGuard = findViewById(R.id.switchActiveTamperGuard)
+
+        btnLockBufferOff.setOnClickListener { handlePreStartLockChange(0) }
+        btnLockBuffer15m.setOnClickListener { handlePreStartLockChange(15) }
+        btnLockBuffer30m.setOnClickListener { handlePreStartLockChange(30) }
+        btnLockBuffer60m.setOnClickListener { handlePreStartLockChange(60) }
+
+        switchActiveTamperGuard.setOnCheckedChangeListener { _, isChecked ->
+            if (isUpdatingActiveGuardSwitch) return@setOnCheckedChangeListener
+            val app = application as FocryptApp
+            val config = app.configRepository.getConfig()
+            when (ScheduleTighteningChecker.evaluateActiveTamperGuardChangePolicy(
+                config = config,
+                targetEnabled = isChecked,
+                now = ZonedDateTime.now(),
+                evaluator = app.scheduleEvaluator,
+            )) {
+                ScheduleChangePolicy.Allowed -> {
+                    app.configRepository.setGuardDuringActiveLock(isChecked)
+                }
+
+                is ScheduleChangePolicy.BlockedByScheduleLock -> {
+                    renderState()
+                    Toast.makeText(this, R.string.settings_lock_change_blocked, Toast.LENGTH_LONG).show()
+                }
+
+                ScheduleChangePolicy.RequiresPasscode -> {
+                    renderState()
+                    showPasscodeVerifyDialog(
+                        requestKey = REQ_CHANGE_ACTIVE_GUARD,
+                        subtitleRes = R.string.tamper_verify_weaken_settings,
+                        confirmLabelRes = R.string.btn_continue,
+                        isDestructive = false,
+                    )
+                }
+            }
+        }
 
         switchWatchdogAlerts.setOnCheckedChangeListener { _, isChecked ->
             if (isUpdatingWatchdogSwitch) return@setOnCheckedChangeListener
@@ -266,6 +315,68 @@ class SettingsActivity : AppCompatActivity() {
             restoreAuthorizedForNextPick = true
             restoreBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
         }
+        supportFragmentManager.setFragmentResultListener(REQ_CHANGE_LOCK_BUFFER, this) { _, result ->
+            val targetMinutes = result.getInt(EXTRA_TARGET_MINUTES, BlockerConfig.DEFAULT_PRE_START_LOCK_MINUTES)
+            val app = application as FocryptApp
+            val policy = ScheduleTighteningChecker.evaluatePreStartLockChangePolicy(
+                config = app.configRepository.getConfig(),
+                targetMinutes = targetMinutes,
+                now = ZonedDateTime.now(),
+                evaluator = app.scheduleEvaluator,
+            )
+            if (policy is ScheduleChangePolicy.BlockedByScheduleLock) {
+                renderState()
+                Toast.makeText(this, R.string.settings_lock_change_blocked, Toast.LENGTH_LONG).show()
+                return@setFragmentResultListener
+            }
+            app.configRepository.setPreStartLockMinutes(targetMinutes)
+        }
+        supportFragmentManager.setFragmentResultListener(REQ_CHANGE_ACTIVE_GUARD, this) { _, _ ->
+            val app = application as FocryptApp
+            val policy = ScheduleTighteningChecker.evaluateActiveTamperGuardChangePolicy(
+                config = app.configRepository.getConfig(),
+                targetEnabled = false,
+                now = ZonedDateTime.now(),
+                evaluator = app.scheduleEvaluator,
+            )
+            if (policy is ScheduleChangePolicy.BlockedByScheduleLock) {
+                renderState()
+                Toast.makeText(this, R.string.settings_lock_change_blocked, Toast.LENGTH_LONG).show()
+                return@setFragmentResultListener
+            }
+            app.configRepository.setGuardDuringActiveLock(false)
+        }
+    }
+
+    private fun handlePreStartLockChange(targetMinutes: Int) {
+        val app = application as FocryptApp
+        val config = app.configRepository.getConfig()
+        if (config.preStartLockMinutes == targetMinutes) return
+        when (ScheduleTighteningChecker.evaluatePreStartLockChangePolicy(
+            config = config,
+            targetMinutes = targetMinutes,
+            now = ZonedDateTime.now(),
+            evaluator = app.scheduleEvaluator,
+        )) {
+            ScheduleChangePolicy.Allowed -> {
+                app.configRepository.setPreStartLockMinutes(targetMinutes)
+            }
+
+            is ScheduleChangePolicy.BlockedByScheduleLock -> {
+                Toast.makeText(this, R.string.settings_lock_change_blocked, Toast.LENGTH_LONG).show()
+            }
+
+            ScheduleChangePolicy.RequiresPasscode -> {
+                val payload = Bundle().apply { putInt(EXTRA_TARGET_MINUTES, targetMinutes) }
+                showPasscodeVerifyDialog(
+                    requestKey = REQ_CHANGE_LOCK_BUFFER,
+                    subtitleRes = R.string.tamper_verify_weaken_settings,
+                    confirmLabelRes = R.string.btn_continue,
+                    isDestructive = false,
+                    payload = payload,
+                )
+            }
+        }
     }
 
     private fun isConfigurationEditable(): Boolean {
@@ -279,6 +390,7 @@ class SettingsActivity : AppCompatActivity() {
         subtitleRes: Int,
         confirmLabelRes: Int,
         isDestructive: Boolean,
+        payload: Bundle = Bundle(),
     ) {
         if (supportFragmentManager.findFragmentByTag(PasscodeVerifyDialog.TAG) == null) {
             PasscodeVerifyDialog.newInstance(
@@ -286,6 +398,7 @@ class SettingsActivity : AppCompatActivity() {
                 subtitle = getString(subtitleRes),
                 confirmLabel = getString(confirmLabelRes),
                 isDestructive = isDestructive,
+                payload = payload,
             ).show(supportFragmentManager, PasscodeVerifyDialog.TAG)
         }
     }
@@ -349,11 +462,13 @@ class SettingsActivity : AppCompatActivity() {
                     .setNegativeButton(R.string.btn_cancel, null)
                     .setPositiveButton(R.string.btn_restore_confirm) { _, _ ->
                         val app = application as FocryptApp
+                        val config = app.configRepository.getConfig()
                         val blockingLock = ScheduleTighteningChecker.findBlockingLockForRestore(
-                            currentSchedules = app.configRepository.getConfig().schedules,
+                            currentSchedules = config.schedules,
                             replacementSchedules = parsed.schedules,
                             now = ZonedDateTime.now(),
                             evaluator = app.scheduleEvaluator,
+                            preStartLockMinutes = config.preStartLockMinutes,
                         )
                         if (blockingLock != null) {
                             val msg = when (val lockState = blockingLock.second) {
@@ -361,6 +476,7 @@ class SettingsActivity : AppCompatActivity() {
                                 is ScheduleLockState.StartingSoon -> getString(
                                     R.string.backup_restore_blocked_soon_format,
                                     formatMinutesCeil(lockState.remainingMs),
+                                    config.preStartLockMinutes,
                                 )
                                 ScheduleLockState.Unlocked -> ""
                             }
@@ -429,6 +545,33 @@ class SettingsActivity : AppCompatActivity() {
         isUpdatingWatchdogSwitch = true
         switchWatchdogAlerts.isChecked = config.watchdogAlertsEnabled
         isUpdatingWatchdogSwitch = false
+
+        renderLockBufferButtons(config.preStartLockMinutes)
+
+        isUpdatingActiveGuardSwitch = true
+        switchActiveTamperGuard.isChecked = config.tamperConfig.guardDuringActiveLock
+        isUpdatingActiveGuardSwitch = false
+    }
+
+    private fun renderLockBufferButtons(selectedMinutes: Int) {
+        val options = listOf(
+            0 to btnLockBufferOff,
+            15 to btnLockBuffer15m,
+            30 to btnLockBuffer30m,
+            60 to btnLockBuffer60m,
+        )
+        for ((minutes, button) in options) {
+            val selected = selectedMinutes == minutes
+            button.setBackgroundResource(
+                if (selected) R.drawable.bg_btn_primary else R.drawable.bg_btn_secondary,
+            )
+            button.setTextColor(
+                ContextCompat.getColor(
+                    this,
+                    if (selected) R.color.text_on_accent else R.color.text_primary,
+                ),
+            )
+        }
     }
 
     private fun styleBadge(badge: TextView, bgRes: Int, textRes: Int) {
@@ -489,5 +632,9 @@ class SettingsActivity : AppCompatActivity() {
         private const val REQ_DISABLE_TAMPER = "req_disable_tamper"
         private const val REQ_CLEAR_DEVICE_OWNER = "req_clear_device_owner"
         private const val REQ_RESTORE_BACKUP = "req_restore_backup"
+        private const val REQ_CHANGE_LOCK_BUFFER = "req_change_lock_buffer"
+        private const val REQ_CHANGE_ACTIVE_GUARD = "req_change_active_guard"
+
+        private const val EXTRA_TARGET_MINUTES = "extra_target_minutes"
     }
 }

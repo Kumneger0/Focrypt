@@ -55,6 +55,9 @@ data class BlockSchedule(
     val hasBreaksEnabled: Boolean
         get() = breakDurationMinutes > 0 && breakIntervalMinutes > 0
 
+    val hasBlockingEffect: Boolean
+        get() = blockMode == BlockMode.ALLOWLIST || blockedPackages.isNotEmpty()
+
     fun formatBreakRule(): String? {
         return if (hasBreaksEnabled) {
             "${breakDurationMinutes}m break every ${breakIntervalMinutes}m"

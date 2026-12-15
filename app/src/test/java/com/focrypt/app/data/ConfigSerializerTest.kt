@@ -1,5 +1,6 @@
 package com.focrypt.app.data
 
+import com.focrypt.app.domain.BlockMode
 import com.focrypt.app.domain.BlockSchedule
 import com.focrypt.app.domain.BlockerConfig
 import com.focrypt.app.domain.QuickLockSession
@@ -46,6 +47,7 @@ class ConfigSerializerTest {
                 blockDateAndTime = false,
                 blockLanguageSettings = true,
                 blockAppStores = true,
+                guardDuringActiveLock = false,
                 failedPasscodeAttempts = 3,
                 passcodeLockoutUntilEpochMs = 1_700_000_999_000L,
             ),
@@ -60,6 +62,7 @@ class ConfigSerializerTest {
                 endsAtEpochMs = 1_700_003_600_000L,
             ),
             watchdogAlertsEnabled = true,
+            preStartLockMinutes = 60,
         )
 
         val json = ConfigSerializer.serialize(original)
@@ -296,5 +299,22 @@ class ConfigSerializerTest {
         val restored = ConfigSerializer.deserialize(legacyJson)
         assertTrue(restored.tamperConfig.isConfigured())
         assertTrue(restored.tamperConfig.isLocked())
+        assertTrue(restored.tamperConfig.guardDuringActiveLock)
+        assertEquals(BlockerConfig.DEFAULT_PRE_START_LOCK_MINUTES, restored.preStartLockMinutes)
+    }
+
+    @Test
+    fun emptyAllowlistQuickLockSurvivesNormalizationAndSerialization() {
+        val original = BlockerConfig(
+            quickLock = QuickLockSession(
+                blockedPackages = emptySet(),
+                blockMode = BlockMode.ALLOWLIST,
+                endsAtEpochMs = 1_700_003_600_000L,
+            ),
+        ).normalized()
+
+        val restored = ConfigSerializer.deserialize(ConfigSerializer.serialize(original))
+        assertEquals(original, restored)
+        assertEquals(BlockMode.ALLOWLIST, restored.quickLock?.blockMode)
     }
 }

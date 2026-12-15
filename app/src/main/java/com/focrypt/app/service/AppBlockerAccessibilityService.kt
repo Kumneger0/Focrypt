@@ -16,6 +16,7 @@ import com.focrypt.app.admin.DevicePolicyController
 import com.focrypt.app.data.InstalledAppsRepository
 import com.focrypt.app.domain.AllowReason
 import com.focrypt.app.domain.BlockDecision
+import com.focrypt.app.domain.BlockMode
 import com.focrypt.app.domain.BlockSource
 import com.focrypt.app.domain.BlockerConfig
 import com.focrypt.app.domain.BreakStatus
@@ -100,10 +101,12 @@ class AppBlockerAccessibilityService : AccessibilityService() {
         val pkg = event.packageName?.toString()
         val app = application as FocryptApp
         val config = app.configRepository.getConfig()
+        val now = ZonedDateTime.now()
         val isGuardedPackage = pkg != null && pkg in GUARDED_TAMPER_PACKAGES
+        val guardActive = shouldScanGuardedPackages(app, config, now)
 
         if (eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
-            if (!isGuardedPackage || !config.tamperConfig.isLocked()) {
+            if (!isGuardedPackage || !guardActive) {
                 return
             }
             val nowElapsed = SystemClock.elapsedRealtime()
@@ -138,13 +141,12 @@ class AppBlockerAccessibilityService : AccessibilityService() {
             if (pkg == lastSettingsPackage) lastSettingsActivityClass else null
         }
 
-        val context = if (isGuardedPackage && config.tamperConfig.isLocked()) {
+        val context = if (isGuardedPackage && guardActive) {
             buildGuardedContext(pkg!!, effectiveClass, event)
         } else {
             ForegroundContext(packageName = pkg, className = effectiveClass)
         }
 
-        val now = ZonedDateTime.now()
         val decision = if (eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
             app.decisionEngine.evaluate(
                 context = context,
@@ -265,7 +267,12 @@ class AppBlockerAccessibilityService : AccessibilityService() {
         val active = app.scheduleEvaluator.activeSchedules(config.schedules, now)
         val earliestRemainingMs = active
             .asSequence()
-            .filter { pkg in it.blockedPackages }
+            .filter { schedule ->
+                when (schedule.blockMode) {
+                    BlockMode.BLOCKLIST -> pkg in schedule.blockedPackages
+                    BlockMode.ALLOWLIST -> pkg !in schedule.blockedPackages
+                }
+            }
             .map { schedule ->
                 app.breakEvaluator.evaluateScheduleBreak(
                     schedule = schedule,
@@ -445,9 +452,21 @@ class AppBlockerAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun shouldScanGuardedPackages(
+        app: FocryptApp,
+        config: BlockerConfig,
+        now: ZonedDateTime,
+    ): Boolean {
+        if (config.tamperConfig.isLocked()) return true
+        if (!config.tamperConfig.guardDuringActiveLock) return false
+        if (config.quickLock?.isActive(now.toInstant().toEpochMilli()) == true) return true
+        return app.scheduleEvaluator.activeSchedules(config.schedules, now).any { it.hasBlockingEffect }
+    }
+
     private fun buildExemptPackages(): Set<String> {
         val exempt = LinkedHashSet<String>(DEFAULT_EXEMPT_PACKAGES)
         exempt.addAll(InstalledAppsRepository.getDefaultLauncherPackages(this))
+        exempt.addAll(InstalledAppsRepository.getDialerAndEmergencyPackages(this))
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
         if (imm != null) {
             for (ime in imm.inputMethodList) {

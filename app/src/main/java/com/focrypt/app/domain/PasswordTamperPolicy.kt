@@ -25,8 +25,24 @@ class PasswordTamperPolicy(
         nowEpochMs: Long,
     ): BlockDecision.Blocked? {
         val tamper = config.tamperConfig
-        if (!tamper.isLocked()) {
+        val permanentLock = tamper.isLocked()
+        val hasActiveBlockingSession = activeSchedules.any { it.hasBlockingEffect } ||
+            (config.quickLock?.isActive(nowEpochMs) == true)
+        val activeOnlyGuard = !permanentLock && tamper.guardDuringActiveLock && hasActiveBlockingSession
+        if (!permanentLock && !activeOnlyGuard) {
             return null
+        }
+
+        val effectiveTamper = if (permanentLock) {
+            tamper
+        } else {
+            TamperConfig(
+                enabled = true,
+                blockDeveloperOptions = false,
+                blockDateAndTime = true,
+                blockLanguageSettings = false,
+                blockAppStores = false,
+            )
         }
 
         val pkg = context.packageName ?: return null
@@ -49,10 +65,17 @@ class PasswordTamperPolicy(
         }
 
         val reason = when (pkg) {
-            in DUAL_MESSENGER_PACKAGES -> TamperBlockReason.SYSTEM_BYPASS_SETTINGS
-            in APP_STORE_PACKAGES -> if (tamper.blockAppStores) TamperBlockReason.APP_STORES else null
-            in INSTALLER_PACKAGES -> evaluateInstaller(clsLower, combinedText, tamper)
-            SETTINGS_PACKAGE -> evaluateSettings(clsLower, titleLower, textsLower, combinedText, tamper)
+            in DUAL_MESSENGER_PACKAGES -> if (permanentLock) TamperBlockReason.SYSTEM_BYPASS_SETTINGS else null
+            in APP_STORE_PACKAGES -> if (effectiveTamper.blockAppStores) TamperBlockReason.APP_STORES else null
+            in INSTALLER_PACKAGES -> evaluateInstaller(clsLower, combinedText, effectiveTamper)
+            SETTINGS_PACKAGE -> evaluateSettings(
+                clsLower = clsLower,
+                titleLower = titleLower,
+                textsLower = textsLower,
+                combinedText = combinedText,
+                tamper = effectiveTamper,
+                blockSystemBypass = permanentLock,
+            )
             else -> null
         } ?: return null
 
@@ -92,6 +115,7 @@ class PasswordTamperPolicy(
         textsLower: List<String>,
         combinedText: String,
         tamper: TamperConfig,
+        blockSystemBypass: Boolean,
     ): TamperBlockReason? {
         val isHomepage = isSettingsHomepage(clsLower)
 
@@ -183,7 +207,7 @@ class PasswordTamperPolicy(
             }
         }
 
-        if (!isHomepage) {
+        if (blockSystemBypass && !isHomepage) {
             if ("dualmessenger" in clsLower || "dual messenger" in combinedText) {
                 return TamperBlockReason.SYSTEM_BYPASS_SETTINGS
             }

@@ -11,6 +11,7 @@
         android:padding="20dp">
 
         <TextView
+            android:id="@+id/quickLockDialogTitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/quick_lock_dialog_title"
@@ -19,6 +20,7 @@
             android:textStyle="bold" />
 
         <TextView
+            android:id="@+id/quickLockDialogSubtitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"

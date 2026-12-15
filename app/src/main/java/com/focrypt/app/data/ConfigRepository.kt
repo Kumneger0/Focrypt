@@ -156,7 +156,7 @@ class ConfigRepository(context: Context) {
         blockAppStores: Boolean = false,
     ): BlockerConfig {
         val hashed = PasscodeHasher.hash(passcode)
-        return updateTamperConfig {
+        return updateTamperConfig { current ->
             TamperConfig(
                 enabled = true,
                 passcodeHash = hashed.hashBase64,
@@ -165,12 +165,15 @@ class ConfigRepository(context: Context) {
                 blockDateAndTime = blockDateTime,
                 blockLanguageSettings = blockLanguage,
                 blockAppStores = blockAppStores,
+                guardDuringActiveLock = current.guardDuringActiveLock,
             )
         }
     }
 
     fun disableTamperProtection(): BlockerConfig {
-        return updateTamperConfig { TamperConfig() }
+        return updateTamperConfig { current ->
+            TamperConfig(guardDuringActiveLock = current.guardDuringActiveLock)
+        }
     }
 
     fun recordFailedPasscodeAttempt(nowEpochMs: Long = System.currentTimeMillis()): BlockerConfig {
@@ -212,6 +215,22 @@ class ConfigRepository(context: Context) {
         }
     }
 
+    fun tightenQuickLock(
+        packages: Set<String>,
+        blockMode: BlockMode,
+        endsAtEpochMs: Long,
+    ): BlockerConfig {
+        return updateConfig { current ->
+            current.copy(
+                quickLock = QuickLockSession(
+                    blockedPackages = packages.toSet(),
+                    blockMode = blockMode,
+                    endsAtEpochMs = endsAtEpochMs,
+                ),
+            )
+        }
+    }
+
     fun stopQuickLock(): BlockerConfig {
         return updateConfig { current ->
             current.copy(quickLock = null)
@@ -221,6 +240,20 @@ class ConfigRepository(context: Context) {
     fun setWatchdogAlertsEnabled(enabled: Boolean): BlockerConfig {
         return updateConfig { current ->
             current.copy(watchdogAlertsEnabled = enabled)
+        }
+    }
+
+    fun setPreStartLockMinutes(minutes: Int): BlockerConfig {
+        return updateConfig { current ->
+            current.copy(
+                preStartLockMinutes = minutes.coerceIn(0, BlockerConfig.MAX_PRE_START_LOCK_MINUTES),
+            )
+        }
+    }
+
+    fun setGuardDuringActiveLock(enabled: Boolean): BlockerConfig {
+        return updateTamperConfig { current ->
+            current.copy(guardDuringActiveLock = enabled)
         }
     }
 

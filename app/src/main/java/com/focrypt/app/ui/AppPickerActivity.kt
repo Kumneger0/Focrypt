@@ -12,6 +12,7 @@ import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.ProgressBar
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -33,6 +34,8 @@ class AppPickerActivity : AppCompatActivity() {
 
     private val loadExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private val selectedPackages = LinkedHashSet<String>()
+    private val lockedSelectedPackages = LinkedHashSet<String>()
+    private var allowedToSelectPackages: Set<String>? = null
     private var allApps: List<InstalledApp> = emptyList()
     private var currentQuery: String = ""
     private var appsLoaded: Boolean = false
@@ -51,12 +54,24 @@ class AppPickerActivity : AppCompatActivity() {
 
         if (savedInstanceState != null) {
             selectedPackages.addAll(savedInstanceState.getStringArrayList(STATE_SELECTED).orEmpty())
+            lockedSelectedPackages.addAll(
+                savedInstanceState.getStringArrayList(STATE_LOCKED_SELECTED).orEmpty(),
+            )
+            allowedToSelectPackages = savedInstanceState
+                .getStringArrayList(STATE_ALLOWED_TO_SELECT)
+                ?.toSet()
             currentQuery = savedInstanceState.getString(STATE_QUERY, "")
             searchInput.setText(currentQuery)
         } else {
             selectedPackages.addAll(
                 intent.getStringArrayListExtra(EXTRA_INITIAL_SELECTED_PACKAGES).orEmpty(),
             )
+            lockedSelectedPackages.addAll(
+                intent.getStringArrayListExtra(EXTRA_LOCKED_SELECTED_PACKAGES).orEmpty(),
+            )
+            allowedToSelectPackages = intent
+                .getStringArrayListExtra(EXTRA_ALLOWED_TO_SELECT_PACKAGES)
+                ?.toSet()
         }
 
         findViewById<ImageButton>(R.id.btnBack).setOnClickListener {
@@ -76,10 +91,20 @@ class AppPickerActivity : AppCompatActivity() {
         )
 
         adapter = AppPickerAdapter { clickedApp ->
-            if (clickedApp.packageName in selectedPackages) {
-                selectedPackages.remove(clickedApp.packageName)
+            val pkg = clickedApp.packageName
+            if (pkg in selectedPackages) {
+                if (pkg in lockedSelectedPackages) {
+                    Toast.makeText(this, R.string.picker_locked_toast, Toast.LENGTH_SHORT).show()
+                    return@AppPickerAdapter
+                }
+                selectedPackages.remove(pkg)
             } else {
-                selectedPackages.add(clickedApp.packageName)
+                val allowed = allowedToSelectPackages
+                if (allowed != null && pkg !in allowed) {
+                    Toast.makeText(this, R.string.picker_locked_toast, Toast.LENGTH_SHORT).show()
+                    return@AppPickerAdapter
+                }
+                selectedPackages.add(pkg)
             }
             applyFilterAndRender()
         }
@@ -105,6 +130,10 @@ class AppPickerActivity : AppCompatActivity() {
         super.onSaveInstanceState(outState)
         outState.putString(STATE_QUERY, currentQuery)
         outState.putStringArrayList(STATE_SELECTED, ArrayList(selectedPackages))
+        outState.putStringArrayList(STATE_LOCKED_SELECTED, ArrayList(lockedSelectedPackages))
+        allowedToSelectPackages?.let {
+            outState.putStringArrayList(STATE_ALLOWED_TO_SELECT, ArrayList(it))
+        }
     }
 
     override fun onDestroy() {
@@ -155,7 +184,12 @@ class AppPickerActivity : AppCompatActivity() {
                 .thenBy(String.CASE_INSENSITIVE_ORDER) { it.label },
         )
 
-        adapter.submitList(sorted, selectedPackages.toSet())
+        adapter.submitList(
+            apps = sorted,
+            selected = selectedPackages.toSet(),
+            lockedSelected = lockedSelectedPackages.toSet(),
+            allowedToSelect = allowedToSelectPackages,
+        )
         if (sorted.isEmpty()) {
             appsEmptyText.visibility = View.VISIBLE
             appsRecyclerView.visibility = View.GONE
@@ -171,14 +205,35 @@ class AppPickerActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_INITIAL_SELECTED_PACKAGES = "extra_initial_selected_packages"
+        const val EXTRA_LOCKED_SELECTED_PACKAGES = "extra_locked_selected_packages"
+        const val EXTRA_ALLOWED_TO_SELECT_PACKAGES = "extra_allowed_to_select_packages"
         const val EXTRA_RESULT_SELECTED_PACKAGES = "extra_result_selected_packages"
 
         private const val STATE_QUERY = "state_query"
         private const val STATE_SELECTED = "state_selected"
+        private const val STATE_LOCKED_SELECTED = "state_locked_selected"
+        private const val STATE_ALLOWED_TO_SELECT = "state_allowed_to_select"
 
-        fun createIntent(context: Context, initialPackages: Collection<String>): Intent {
+        fun createIntent(
+            context: Context,
+            initialPackages: Collection<String>,
+            lockedSelectedPackages: Collection<String> = emptySet(),
+            allowedToSelectPackages: Collection<String>? = null,
+        ): Intent {
             return Intent(context, AppPickerActivity::class.java).apply {
                 putStringArrayListExtra(EXTRA_INITIAL_SELECTED_PACKAGES, ArrayList(initialPackages))
+                if (lockedSelectedPackages.isNotEmpty()) {
+                    putStringArrayListExtra(
+                        EXTRA_LOCKED_SELECTED_PACKAGES,
+                        ArrayList(lockedSelectedPackages),
+                    )
+                }
+                if (allowedToSelectPackages != null) {
+                    putStringArrayListExtra(
+                        EXTRA_ALLOWED_TO_SELECT_PACKAGES,
+                        ArrayList(allowedToSelectPackages),
+                    )
+                }
             }
         }
     }

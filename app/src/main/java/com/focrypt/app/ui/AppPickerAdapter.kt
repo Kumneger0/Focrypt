@@ -16,10 +16,19 @@ class AppPickerAdapter(
 
     private var items: List<InstalledApp> = emptyList()
     private var selectedPackages: Set<String> = emptySet()
+    private var lockedSelectedPackages: Set<String> = emptySet()
+    private var allowedToSelectPackages: Set<String>? = null
 
-    fun submitList(apps: List<InstalledApp>, selected: Set<String>) {
+    fun submitList(
+        apps: List<InstalledApp>,
+        selected: Set<String>,
+        lockedSelected: Set<String> = emptySet(),
+        allowedToSelect: Set<String>? = null,
+    ) {
         items = apps
         selectedPackages = selected
+        lockedSelectedPackages = lockedSelected
+        allowedToSelectPackages = allowedToSelect
         notifyDataSetChanged()
     }
 
@@ -31,7 +40,10 @@ class AppPickerAdapter(
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
         val item = items[position]
-        holder.bind(item, item.packageName in selectedPackages, onToggleApp)
+        val isSelected = item.packageName in selectedPackages
+        val isLocked = (isSelected && item.packageName in lockedSelectedPackages) ||
+            (!isSelected && allowedToSelectPackages != null && item.packageName !in allowedToSelectPackages!!)
+        holder.bind(item, isSelected, isLocked, onToggleApp)
     }
 
     override fun getItemCount(): Int = items.size
@@ -45,6 +57,7 @@ class AppPickerAdapter(
         fun bind(
             app: InstalledApp,
             isSelected: Boolean,
+            isLocked: Boolean,
             onToggleApp: (InstalledApp) -> Unit,
         ) {
             if (app.icon != null) {
@@ -55,6 +68,8 @@ class AppPickerAdapter(
             labelView.text = app.label
             packageView.text = app.packageName
             checkbox.isChecked = isSelected
+            checkbox.isEnabled = !isLocked
+            itemView.alpha = if (isLocked) 0.55f else 1f
 
             itemView.setOnClickListener {
                 onToggleApp(app)
