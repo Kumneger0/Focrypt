@@ -16,9 +16,11 @@ import java.time.ZonedDateTime
 
 class BlockedActivity : AppCompatActivity() {
 
+    private lateinit var blockedModeBadge: TextView
     private lateinit var blockedTitle: TextView
     private lateinit var blockedAppMessage: TextView
     private lateinit var blockedScheduleMessage: TextView
+    private lateinit var blockedBreakCard: View
     private lateinit var blockedBreakStatus: TextView
     private lateinit var btnTakeBreak: Button
 
@@ -27,9 +29,11 @@ class BlockedActivity : AppCompatActivity() {
         setContentView(R.layout.activity_blocked)
         InsetsHelper.applySystemBarPadding(findViewById(R.id.blockedRoot))
 
+        blockedModeBadge = findViewById(R.id.blockedModeBadge)
         blockedTitle = findViewById(R.id.blockedTitle)
         blockedAppMessage = findViewById(R.id.blockedAppMessage)
         blockedScheduleMessage = findViewById(R.id.blockedScheduleMessage)
+        blockedBreakCard = findViewById(R.id.blockedBreakCard)
         blockedBreakStatus = findViewById(R.id.blockedBreakStatus)
         btnTakeBreak = findViewById(R.id.btnTakeBreak)
 
@@ -71,22 +75,26 @@ class BlockedActivity : AppCompatActivity() {
     private fun renderIntentDetails(intent: Intent?) {
         val tamperReason = intent?.getStringExtra(EXTRA_TAMPER_REASON_TEXT)
         if (!tamperReason.isNullOrBlank()) {
+            blockedModeBadge.setText(R.string.blocked_badge_tamper)
             blockedTitle.setText(R.string.tamper_blocked_title)
+            blockedAppMessage.visibility = View.VISIBLE
             blockedAppMessage.text = tamperReason
             blockedScheduleMessage.visibility = View.GONE
+            blockedBreakCard.visibility = View.GONE
             blockedBreakStatus.visibility = View.GONE
             btnTakeBreak.visibility = View.GONE
             return
         }
 
-        blockedTitle.setText(R.string.blocked_title)
+        blockedModeBadge.setText(R.string.blocked_badge_focus)
         val blockedPkg = intent?.getStringExtra(EXTRA_BLOCKED_PACKAGE)
         val label = intent?.getStringExtra(EXTRA_BLOCKED_LABEL)
             ?.takeIf { it.isNotBlank() }
             ?: blockedPkg?.takeIf { it.isNotBlank() }
             ?: "This app"
 
-        blockedAppMessage.text = getString(R.string.blocked_message_format, label)
+        blockedTitle.text = getString(R.string.blocked_message_format, label)
+        blockedAppMessage.visibility = View.GONE
 
         val scheduleSummary = intent?.getStringExtra(EXTRA_SCHEDULE_SUMMARY)
         if (scheduleSummary.isNullOrBlank()) {
@@ -104,6 +112,7 @@ class BlockedActivity : AppCompatActivity() {
 
     private fun renderBreakControls(blockedPkg: String?, scheduleIds: List<String>) {
         if (scheduleIds.isEmpty()) {
+            blockedBreakCard.visibility = View.GONE
             blockedBreakStatus.visibility = View.GONE
             btnTakeBreak.visibility = View.GONE
             return
@@ -119,6 +128,7 @@ class BlockedActivity : AppCompatActivity() {
 
         when (val breakStatus = app.breakEvaluator.evaluateCombinedBreak(matchingSchedules, config.breakStates, now)) {
             is BreakStatus.Available -> {
+                blockedBreakCard.visibility = View.VISIBLE
                 blockedBreakStatus.visibility = View.VISIBLE
                 blockedBreakStatus.text = getString(R.string.break_ready_format, breakStatus.durationMinutes)
                 btnTakeBreak.visibility = View.VISIBLE
@@ -147,6 +157,7 @@ class BlockedActivity : AppCompatActivity() {
             }
 
             is BreakStatus.Cooldown -> {
+                blockedBreakCard.visibility = View.VISIBLE
                 blockedBreakStatus.visibility = View.VISIBLE
                 blockedBreakStatus.text = getString(
                     R.string.break_available_in_format,
@@ -157,6 +168,7 @@ class BlockedActivity : AppCompatActivity() {
             }
 
             BreakStatus.Disabled, is BreakStatus.OnBreak -> {
+                blockedBreakCard.visibility = View.GONE
                 blockedBreakStatus.visibility = View.GONE
                 btnTakeBreak.visibility = View.GONE
             }

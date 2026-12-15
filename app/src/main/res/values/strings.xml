@@ -27,14 +27,14 @@
 
     <string name="btn_enable_accessibility">Enable Accessibility</string>
     <string name="btn_app_info">App Info</string>
-    <string name="btn_add_schedule">+ New</string>
+    <string name="btn_add_schedule">+ New Schedule</string>
     <string name="cd_settings">Settings</string>
     <string name="home_usb_warning_strip">USB Debugging is ON — tap to open Settings &amp; turn it off.</string>
 
     <string name="quick_lock_title">Quick Focus Lock</string>
-    <string name="quick_lock_idle">Block distracting apps immediately for a one-off session (cannot be bypassed by schedule breaks).</string>
-    <string name="quick_lock_active_format">Locking %1$d app(s) for %2$s.</string>
-    <string name="btn_start_quick_lock">Start Quick Lock</string>
+    <string name="quick_lock_idle">Lock distracting apps on demand</string>
+    <string name="quick_lock_active_format">Locking %1$d app(s) · %2$s left</string>
+    <string name="btn_start_quick_lock">Start</string>
     <string name="btn_stop_quick_lock">Stop Lock</string>
     <string name="quick_lock_dialog_title">Quick Focus Lock</string>
     <string name="quick_lock_dialog_subtitle">Block selected apps immediately for a fixed duration. Stopping early requires your Tamper Protection passcode.</string>
@@ -107,9 +107,11 @@
     <string name="btn_cancel">Cancel</string>
     <string name="btn_delete">Delete</string>
 
-    <string name="blocked_title">App Blocked</string>
-    <string name="blocked_message_format">%1$s is blocked right now</string>
-    <string name="blocked_schedule_format">Active schedule: %1$s</string>
+    <string name="blocked_title">App Paused</string>
+    <string name="blocked_badge_focus">Focus Mode Active</string>
+    <string name="blocked_badge_tamper">Tamper Protection</string>
+    <string name="blocked_message_format">%1$s is paused</string>
+    <string name="blocked_schedule_format">Blocked by %1$s</string>
     <string name="tamper_blocked_title">Locked by Tamper Protection</string>
     <string name="tamper_block_developer_options">Developer options &amp; USB debugging are locked while Tamper Protection is active.</string>
     <string name="tamper_block_device_admin">Device admin settings are locked while Tamper Protection is active.</string>

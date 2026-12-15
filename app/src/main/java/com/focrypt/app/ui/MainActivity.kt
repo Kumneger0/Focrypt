@@ -40,6 +40,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var quickLockStatusText: TextView
     private lateinit var btnStartQuickLock: Button
     private lateinit var btnStopQuickLock: Button
+    private lateinit var headerStatusDot: View
+    private lateinit var headerStatusSummary: TextView
+    private lateinit var schedulesCountText: TextView
 
     private lateinit var btnAddSchedule: Button
     private lateinit var schedulesEmptyCard: LinearLayout
@@ -71,6 +74,9 @@ class MainActivity : AppCompatActivity() {
         quickLockStatusText = findViewById(R.id.quickLockStatusText)
         btnStartQuickLock = findViewById(R.id.btnStartQuickLock)
         btnStopQuickLock = findViewById(R.id.btnStopQuickLock)
+        headerStatusDot = findViewById(R.id.headerStatusDot)
+        headerStatusSummary = findViewById(R.id.headerStatusSummary)
+        schedulesCountText = findViewById(R.id.schedulesCountText)
 
         btnAddSchedule = findViewById(R.id.btnAddSchedule)
         schedulesEmptyCard = findViewById(R.id.schedulesEmptyCard)
@@ -291,6 +297,12 @@ class MainActivity : AppCompatActivity() {
 
         renderQuickLockCard(config)
 
+        schedulesCountText.text = when (config.schedules.size) {
+            0 -> ""
+            1 -> "1 configured"
+            else -> "${config.schedules.size} configured"
+        }
+
         if (config.schedules.isEmpty()) {
             schedulesEmptyCard.visibility = View.VISIBLE
             schedulesRecyclerView.visibility = View.GONE
@@ -310,7 +322,8 @@ class MainActivity : AppCompatActivity() {
     ) {
         breakActions.visibility = View.GONE
         btnEndBreakMain.visibility = View.GONE
-
+        statusCard.visibility = View.VISIBLE
+        setHeaderStatus(getString(R.string.app_subtitle), R.color.text_muted)
         val readySchedules = config.schedules.filter { it.enabled && it.blockedPackages.isNotEmpty() }
         val activeWithApps = activeSchedules.filter { it.blockedPackages.isNotEmpty() }
         val nowMs = System.currentTimeMillis()
@@ -324,6 +337,7 @@ class MainActivity : AppCompatActivity() {
                     textRes = R.color.status_disabled_text,
                 )
                 statusTitle.setText(R.string.status_disabled_title)
+                setHeaderStatus("Protection off — Accessibility disabled", R.color.danger_text)
                 statusBody.setText(R.string.status_disabled_body)
                 statusActions.visibility = View.VISIBLE
             }
@@ -335,6 +349,7 @@ class MainActivity : AppCompatActivity() {
                     textRes = R.color.status_setup_text,
                 )
                 statusTitle.setText(R.string.status_connecting_title)
+                setHeaderStatus("Waiting for service", R.color.status_setup_text)
                 statusBody.setText(R.string.status_connecting_body)
                 statusActions.visibility = View.VISIBLE
             }
@@ -346,6 +361,7 @@ class MainActivity : AppCompatActivity() {
                     textRes = R.color.status_setup_text,
                 )
                 statusTitle.setText(R.string.status_setup_title)
+                setHeaderStatus("Setup needed", R.color.status_setup_text)
                 statusBody.text = if (config.schedules.isEmpty()) {
                     "Add a schedule or start Quick Focus Lock to begin blocking."
                 } else {
@@ -369,6 +385,7 @@ class MainActivity : AppCompatActivity() {
                         textRes = R.color.status_armed_text,
                     )
                     statusTitle.setText(R.string.status_on_break_title)
+                    setHeaderStatus("On break", R.color.status_armed_text)
                     statusBody.text = getString(
                         R.string.status_on_break_body_format,
                         formatMinutesCeil(minRemainingMs),
@@ -384,6 +401,7 @@ class MainActivity : AppCompatActivity() {
                     textRes = R.color.status_active_text,
                 )
                 statusTitle.setText(R.string.status_active_title)
+                statusCard.visibility = View.GONE
                 val blockedSet = enforcing.flatMapTo(HashSet()) { it.blockedPackages }
                 activeQuickLock?.let { blockedSet.addAll(it.blockedPackages) }
                 val blockedAppsCount = blockedSet.size
@@ -396,6 +414,7 @@ class MainActivity : AppCompatActivity() {
                     sources.add(sched.name.ifBlank { getString(R.string.editor_default_name) })
                 }
                 val base = "Blocking $blockedAppsCount $appWord under: ${sources.joinToString(", ")}."
+                setHeaderStatus("Protected · $blockedAppsCount $appWord blocked", R.color.status_active_text)
                 statusBody.text = if (onBreakSchedules.isNotEmpty()) {
                     "$base (${onBreakSchedules.size} other schedule on break.)"
                 } else {
@@ -410,6 +429,8 @@ class MainActivity : AppCompatActivity() {
                     textRes = R.color.status_armed_text,
                 )
                 statusTitle.setText(R.string.status_armed_title)
+                statusCard.visibility = View.GONE
+                setHeaderStatus("Protection armed", R.color.status_active_text)
                 val totalUniqueApps = readySchedules.flatMapTo(HashSet()) { it.blockedPackages }.size
                 val appWord = if (totalUniqueApps == 1) "app" else "apps"
                 val schedWord = if (readySchedules.size == 1) "schedule" else "schedules"
@@ -417,6 +438,13 @@ class MainActivity : AppCompatActivity() {
                 statusActions.visibility = View.GONE
             }
         }
+    }
+
+    private fun setHeaderStatus(text: String, colorRes: Int) {
+        headerStatusSummary.text = text
+        val color = ContextCompat.getColor(this, colorRes)
+        headerStatusSummary.setTextColor(color)
+        headerStatusDot.backgroundTintList = android.content.res.ColorStateList.valueOf(color)
     }
 
     private fun renderQuickLockCard(config: BlockerConfig) {
@@ -443,7 +471,7 @@ class MainActivity : AppCompatActivity() {
         val density = resources.displayMetrics.density
         val shape = GradientDrawable().apply {
             this.shape = GradientDrawable.RECTANGLE
-            cornerRadius = 16f * density
+            cornerRadius = 18f * density
             setColor(ContextCompat.getColor(this@MainActivity, bgRes))
             setStroke((1 * density).toInt().coerceAtLeast(1), ContextCompat.getColor(this@MainActivity, borderRes))
         }

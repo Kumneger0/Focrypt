@@ -116,6 +116,7 @@ class QuickLockDialog : DialogFragment() {
         return AlertDialog.Builder(requireContext())
             .setView(view)
             .create()
+            .also { it.window?.setBackgroundDrawableResource(android.R.color.transparent) }
     }
 
     private fun updateAppsSummary() {

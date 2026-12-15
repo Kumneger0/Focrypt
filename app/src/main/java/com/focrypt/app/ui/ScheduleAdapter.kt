@@ -1,17 +1,25 @@
 package com.focrypt.app.ui
 
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.widget.SwitchCompat
+import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.RecyclerView
 import com.focrypt.app.R
 import com.focrypt.app.data.InstalledAppsRepository
 import com.focrypt.app.domain.BlockSchedule
 import com.focrypt.app.domain.BreakStatus
 import com.focrypt.app.domain.formatMinutesCeil
+import java.time.DayOfWeek
+import java.time.format.TextStyle
+import java.util.Locale
 
 class ScheduleAdapter(
     private val onClick: (BlockSchedule) -> Unit,
@@ -54,11 +62,34 @@ class ScheduleAdapter(
         private val nameText: TextView = itemView.findViewById(R.id.scheduleName)
         private val activeBadge: TextView = itemView.findViewById(R.id.scheduleActiveBadge)
         private val rangeText: TextView = itemView.findViewById(R.id.scheduleTimeRange)
+        private val daysDotsContainer: LinearLayout = itemView.findViewById(R.id.scheduleDaysDotsContainer)
         private val daysText: TextView = itemView.findViewById(R.id.scheduleDays)
         private val appsSummaryText: TextView = itemView.findViewById(R.id.scheduleAppsSummary)
         private val breakInfoText: TextView = itemView.findViewById(R.id.scheduleBreakInfo)
         private val enabledSwitch: SwitchCompat = itemView.findViewById(R.id.scheduleEnabledSwitch)
         private val btnBreakAction: Button = itemView.findViewById(R.id.btnScheduleBreakAction)
+        private val dayDotViews = ArrayList<TextView>(7)
+
+        init {
+            val ctx = itemView.context
+            val density = ctx.resources.displayMetrics.density
+            val sizePx = (24 * density).toInt()
+            val gapPx = (5 * density).toInt()
+
+            for ((index, day) in DayOfWeek.entries.withIndex()) {
+                val dot = TextView(ctx).apply {
+                    text = day.getDisplayName(TextStyle.NARROW, Locale.getDefault())
+                    gravity = Gravity.CENTER
+                    textSize = 11f
+                    setTypeface(null, Typeface.BOLD)
+                    layoutParams = LinearLayout.LayoutParams(sizePx, sizePx).apply {
+                        if (index > 0) marginStart = gapPx
+                    }
+                }
+                dayDotViews.add(dot)
+                daysDotsContainer.addView(dot)
+            }
+        }
 
         fun bind(
             schedule: BlockSchedule,
@@ -75,7 +106,15 @@ class ScheduleAdapter(
             }
             activeBadge.visibility = if (isActive) View.VISIBLE else View.GONE
             rangeText.text = schedule.formatRange()
+            rangeText.setTextColor(
+                ContextCompat.getColor(
+                    ctx,
+                    if (schedule.enabled) R.color.text_primary else R.color.text_secondary,
+                ),
+            )
             daysText.text = schedule.formatDays()
+            daysDotsContainer.contentDescription = schedule.formatDays()
+            bindDayDots(schedule)
 
             if (schedule.blockedPackages.isEmpty()) {
                 appsSummaryText.setText(R.string.editor_apps_none)
@@ -100,8 +139,8 @@ class ScheduleAdapter(
                 breakInfoText.visibility = View.VISIBLE
                 val suffix = when (breakStatus) {
                     is BreakStatus.OnBreak -> " · On break (${formatMinutesCeil(breakStatus.remainingMs)} left)"
-                    is BreakStatus.Available -> " · Break available"
-                    is BreakStatus.Cooldown -> " · Available in ${formatMinutesCeil(breakStatus.remainingMs)}"
+                    is BreakStatus.Available -> " · Break ready"
+                    is BreakStatus.Cooldown -> " · Ready in ${formatMinutesCeil(breakStatus.remainingMs)}"
                     BreakStatus.Disabled -> ""
                 }
                 breakInfoText.text = rule + suffix
@@ -143,6 +182,24 @@ class ScheduleAdapter(
             }
 
             itemView.setOnClickListener { onClick(schedule) }
+        }
+
+        private fun bindDayDots(schedule: BlockSchedule) {
+            val ctx = itemView.context
+            val activeBg = ContextCompat.getColor(ctx, R.color.status_active_bg)
+            val activeFg = ContextCompat.getColor(ctx, R.color.status_active_text)
+            val inactiveBg = ContextCompat.getColor(ctx, R.color.day_chip_unselected_bg)
+            val inactiveFg = ContextCompat.getColor(ctx, R.color.day_chip_unselected_text)
+
+            for ((index, day) in DayOfWeek.entries.withIndex()) {
+                val selected = day in schedule.daysOfWeek
+                val dot = dayDotViews[index]
+                dot.background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(if (selected) activeBg else inactiveBg)
+                }
+                dot.setTextColor(if (selected) activeFg else inactiveFg)
+            }
         }
     }
 }
