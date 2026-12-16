@@ -6,6 +6,16 @@ object AppSuspensionPlanner {
 
     const val SETTINGS_PACKAGE = "com.android.settings"
 
+    val CORE_NON_SUSPENDABLE_PACKAGES = setOf(
+        "com.android.vending",
+        "com.android.packageinstaller",
+        "com.google.android.packageinstaller",
+        "com.samsung.android.packageinstaller",
+        "com.miui.packageinstaller",
+        "com.android.permissioncontroller",
+        "com.google.android.permissioncontroller",
+    )
+
     fun needsLaunchablePackagesList(
         config: BlockerConfig,
         now: ZonedDateTime,
@@ -41,6 +51,7 @@ object AppSuspensionPlanner {
         usageLimitEvaluator: UsageLimitEvaluator = UsageLimitEvaluator(),
         usageByPackage: Map<String, PackageUsageToday> = emptyMap(),
         essentialPackages: Set<String> = emptySet(),
+        nonSuspendablePackages: Set<String> = emptySet(),
     ): Set<String> {
         val result = LinkedHashSet<String>()
         val nowMs = now.toInstant().toEpochMilli()
@@ -96,7 +107,9 @@ object AppSuspensionPlanner {
             pkg.isBlank() ||
                 pkg == selfPackageName ||
                 pkg == SETTINGS_PACKAGE ||
-                pkg in exemptPackages
+                pkg in exemptPackages ||
+                pkg in CORE_NON_SUSPENDABLE_PACKAGES ||
+                pkg in nonSuspendablePackages
         }
         return result
     }

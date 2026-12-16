@@ -14,6 +14,7 @@ import android.provider.Settings
 import android.provider.Telephony
 import android.telecom.TelecomManager
 import android.view.inputmethod.InputMethodManager
+import com.focrypt.app.domain.AppSuspensionPlanner
 import java.util.concurrent.ConcurrentHashMap
 
 data class InstalledApp(
@@ -154,13 +155,31 @@ object InstalledAppsRepository {
             Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")),
             Intent(Intent.ACTION_SENDTO, Uri.parse("sms:")),
             Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MESSAGING),
-            Intent(Intent.ACTION_VIEW, ContactsContract.Contacts.CONTENT_URI),
-            Intent(Intent.ACTION_PICK, ContactsContract.Contacts.CONTENT_URI),
+            Intent(Intent.ACTION_VIEW).setType(ContactsContract.Contacts.CONTENT_TYPE),
+            Intent(Intent.ACTION_PICK).setType(ContactsContract.Contacts.CONTENT_TYPE),
             Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CONTACTS),
             Intent(AlarmClock.ACTION_SHOW_ALARMS),
             Intent(AlarmClock.ACTION_SET_ALARM),
         )
         for (intent in intents) {
+            for (info in queryActivities(pm, intent)) {
+                val pkg = info.activityInfo?.packageName
+                if (!pkg.isNullOrBlank()) {
+                    result.add(pkg)
+                }
+            }
+        }
+        return result.toSet()
+    }
+
+    fun getNonSuspendablePackages(context: Context): Set<String> {
+        val pm = context.packageManager
+        val result = LinkedHashSet<String>(AppSuspensionPlanner.CORE_NON_SUSPENDABLE_PACKAGES)
+        val installerIntents = listOf(
+            Intent(Intent.ACTION_INSTALL_PACKAGE),
+            Intent(Intent.ACTION_VIEW).setType("application/vnd.android.package-archive"),
+        )
+        for (intent in installerIntents) {
             for (info in queryActivities(pm, intent)) {
                 val pkg = info.activityInfo?.packageName
                 if (!pkg.isNullOrBlank()) {

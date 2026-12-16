@@ -151,4 +151,63 @@ class AppSuspensionPlannerTest {
             ),
         )
     }
+
+    @Test
+    fun excludesCoreAndDynamicNonSuspendablePackagesInBlocklistAndAllowlist() {
+        val nonSuspendableCandidates = setOf(
+            "com.android.vending",
+            "com.android.packageinstaller",
+            "com.google.android.packageinstaller",
+            "com.oem.custominstaller",
+            "com.example.youtube",
+            "com.example.slack",
+        )
+        val blocklistSchedule = BlockSchedule(
+            id = "b1",
+            name = "Block all",
+            enabled = true,
+            daysOfWeek = setOf(DayOfWeek.TUESDAY),
+            startMinuteOfDay = 9 * 60,
+            endMinuteOfDay = 12 * 60,
+            blockedPackages = nonSuspendableCandidates,
+            blockMode = BlockMode.BLOCKLIST,
+        )
+        val strictAllowlistSchedule = BlockSchedule(
+            id = "a1",
+            name = "Allow slack",
+            enabled = true,
+            daysOfWeek = setOf(DayOfWeek.TUESDAY),
+            startMinuteOfDay = 9 * 60,
+            endMinuteOfDay = 12 * 60,
+            blockedPackages = setOf("com.example.slack"),
+            blockMode = BlockMode.ALLOWLIST,
+            allowEssentialApps = false,
+        )
+
+        val customNonSuspendable = setOf("com.oem.custominstaller")
+
+        assertEquals(
+            setOf("com.example.youtube", "com.example.slack"),
+            AppSuspensionPlanner.computePackagesToSuspend(
+                config = BlockerConfig(schedules = listOf(blocklistSchedule)),
+                now = tuesdayTenAm,
+                candidateLaunchablePackages = nonSuspendableCandidates,
+                exemptPackages = emptySet(),
+                selfPackageName = selfPkg,
+                nonSuspendablePackages = customNonSuspendable,
+            ),
+        )
+
+        assertEquals(
+            setOf("com.example.youtube"),
+            AppSuspensionPlanner.computePackagesToSuspend(
+                config = BlockerConfig(schedules = listOf(strictAllowlistSchedule)),
+                now = tuesdayTenAm,
+                candidateLaunchablePackages = nonSuspendableCandidates,
+                exemptPackages = emptySet(),
+                selfPackageName = selfPkg,
+                nonSuspendablePackages = customNonSuspendable,
+            ),
+        )
+    }
 }

@@ -20,6 +20,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.focrypt.app.FocryptApp
 import com.focrypt.app.R
+import com.focrypt.app.admin.DevicePolicyController
 import com.focrypt.app.admin.SystemSecurityStatusHelper
 import com.focrypt.app.domain.BlockMode
 import com.focrypt.app.domain.BlockSchedule
@@ -275,8 +276,12 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
-        (application as FocryptApp).configRepository.addListener(configListener)
+        val app = application as FocryptApp
+        app.configRepository.addListener(configListener)
         accessibilityManager?.addAccessibilityStateChangeListener(accessibilityStateListener)
+        if (DevicePolicyController.isDeviceOwnerActive(this)) {
+            app.syncRuntimeEnforcement()
+        }
         renderState()
         uiHandler.removeCallbacks(refreshTicker)
         uiHandler.postDelayed(refreshTicker, UI_REFRESH_INTERVAL_MS)

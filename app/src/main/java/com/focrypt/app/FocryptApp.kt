@@ -54,6 +54,7 @@ class FocryptApp : Application() {
         configRepository.addListener { updated ->
             syncRuntimeEnforcement(updated)
         }
+        syncRuntimeEnforcement()
     }
 
     fun syncRuntimeEnforcement(

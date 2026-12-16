@@ -34,17 +34,26 @@ class ConfigRepository(context: Context) {
     }
 
     fun updateConfig(transform: (BlockerConfig) -> BlockerConfig): BlockerConfig {
+        var changed = false
         val updated = synchronized(lock) {
             val current = cachedConfig ?: ConfigSerializer.deserialize(
                 prefs.getString(KEY_CONFIG_JSON, null),
             )
             val next = transform(current).normalized()
-            cachedConfig = next
-            prefs.edit().putString(KEY_CONFIG_JSON, ConfigSerializer.serialize(next)).apply()
-            next
+            if (next == current) {
+                cachedConfig = current
+                current
+            } else {
+                changed = true
+                cachedConfig = next
+                prefs.edit().putString(KEY_CONFIG_JSON, ConfigSerializer.serialize(next)).apply()
+                next
+            }
         }
-        for (listener in listeners) {
-            listener(updated)
+        if (changed) {
+            for (listener in listeners) {
+                listener(updated)
+            }
         }
         return updated
     }
