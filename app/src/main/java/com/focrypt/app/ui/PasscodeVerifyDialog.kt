@@ -141,6 +141,7 @@ class PasscodeVerifyDialog : DialogFragment() {
         )
         if (ok) {
             app.configRepository.resetFailedPasscodeAttempts()
+            app.passcodeSession.markUnlocked(tamper)
             verifyErrorText.visibility = View.GONE
             return true
         }

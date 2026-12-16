@@ -1,11 +1,14 @@
 package com.focrypt.app
 
+import android.app.Activity
 import android.app.Application
+import android.os.Bundle
 import com.focrypt.app.admin.DevicePolicyController
 import com.focrypt.app.data.ConfigRepository
 import com.focrypt.app.domain.BlockerConfig
 import com.focrypt.app.domain.BlockingDecisionEngine
 import com.focrypt.app.domain.BreakEvaluator
+import com.focrypt.app.domain.PasscodeSessionManager
 import com.focrypt.app.domain.PasswordTamperPolicy
 import com.focrypt.app.domain.ScheduleEvaluator
 import com.focrypt.app.domain.UsageLimitEvaluator
@@ -13,6 +16,7 @@ import com.focrypt.app.service.AppUsageTracker
 import com.focrypt.app.service.DndController
 import com.focrypt.app.service.FocryptNotificationListenerService
 import com.focrypt.app.service.ScheduleBoundaryScheduler
+import com.focrypt.app.ui.BlockedActivity
 import java.time.ZonedDateTime
 
 class FocryptApp : Application() {
@@ -49,9 +53,32 @@ class FocryptApp : Application() {
         )
     }
 
+    val passcodeSession: PasscodeSessionManager = PasscodeSessionManager()
+
     override fun onCreate() {
         super.onCreate()
+        registerActivityLifecycleCallbacks(
+            object : ActivityLifecycleCallbacks {
+                override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+                override fun onActivityStarted(activity: Activity) {
+                    passcodeSession.onActivityStarted(isExcludedActivity = activity is BlockedActivity)
+                }
+                override fun onActivityResumed(activity: Activity) = Unit
+                override fun onActivityPaused(activity: Activity) = Unit
+                override fun onActivityStopped(activity: Activity) {
+                    passcodeSession.onActivityStopped(
+                        isChangingConfigurations = activity.isChangingConfigurations,
+                        isExcludedActivity = activity is BlockedActivity,
+                    )
+                }
+                override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+                override fun onActivityDestroyed(activity: Activity) = Unit
+            },
+        )
         configRepository.addListener { updated ->
+            if (!updated.tamperConfig.isLocked()) {
+                passcodeSession.lock()
+            }
             syncRuntimeEnforcement(updated)
         }
         syncRuntimeEnforcement()

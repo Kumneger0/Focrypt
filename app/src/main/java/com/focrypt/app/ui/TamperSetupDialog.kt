@@ -99,6 +99,7 @@ class TamperSetupDialog : DialogFragment() {
                         blockLanguage = checkBlockLanguage.isChecked,
                         blockAppStores = checkBlockAppStores.isChecked,
                     )
+                    app.passcodeSession.lock()
                     dismiss()
                 }
             }

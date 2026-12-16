@@ -351,7 +351,8 @@ class MainActivity : AppCompatActivity() {
     ): Boolean {
         val app = application as FocryptApp
         val config = app.configRepository.getConfig()
-        val editable = app.decisionEngine.canModifyConfiguration(config, ZonedDateTime.now())
+        val editable = app.decisionEngine.canModifyConfiguration(config, ZonedDateTime.now()) ||
+            app.passcodeSession.isUnlocked(config.tamperConfig)
         if (editable) {
             action()
             return true

@@ -365,7 +365,10 @@ class ScheduleEditorDialog : DialogFragment() {
                     }
 
                     ScheduleChangePolicy.RequiresPasscode -> {
-                        if (childFragmentManager.findFragmentByTag(PasscodeVerifyDialog.TAG) == null) {
+                        if (app.passcodeSession.isUnlocked(currentConfig.tamperConfig)) {
+                            app.configRepository.deleteSchedule(scheduleId)
+                            dismiss()
+                        } else if (childFragmentManager.findFragmentByTag(PasscodeVerifyDialog.TAG) == null) {
                             PasscodeVerifyDialog.newInstance(
                                 requestKey = REQ_CONFIRM_DELETE,
                                 subtitle = getString(R.string.tamper_verify_weaken_schedule),
@@ -413,7 +416,10 @@ class ScheduleEditorDialog : DialogFragment() {
                 }
 
                 ScheduleChangePolicy.RequiresPasscode -> {
-                    if (childFragmentManager.findFragmentByTag(PasscodeVerifyDialog.TAG) == null) {
+                    if (app.passcodeSession.isUnlocked(config.tamperConfig)) {
+                        app.configRepository.upsertSchedule(schedule)
+                        dismiss()
+                    } else if (childFragmentManager.findFragmentByTag(PasscodeVerifyDialog.TAG) == null) {
                         PasscodeVerifyDialog.newInstance(
                             requestKey = REQ_CONFIRM_WEAKEN_SAVE,
                             subtitle = getString(R.string.tamper_verify_weaken_schedule),

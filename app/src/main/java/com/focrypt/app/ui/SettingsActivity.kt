@@ -222,13 +222,17 @@ class SettingsActivity : AppCompatActivity() {
                 }
 
                 ScheduleChangePolicy.RequiresPasscode -> {
-                    renderState()
-                    showPasscodeVerifyDialog(
-                        requestKey = REQ_CHANGE_ACTIVE_GUARD,
-                        subtitleRes = R.string.tamper_verify_weaken_settings,
-                        confirmLabelRes = R.string.btn_continue,
-                        isDestructive = false,
-                    )
+                    if (app.passcodeSession.isUnlocked(config.tamperConfig)) {
+                        app.configRepository.setGuardDuringActiveLock(isChecked)
+                    } else {
+                        renderState()
+                        showPasscodeVerifyDialog(
+                            requestKey = REQ_CHANGE_ACTIVE_GUARD,
+                            subtitleRes = R.string.tamper_verify_weaken_settings,
+                            confirmLabelRes = R.string.btn_continue,
+                            isDestructive = false,
+                        )
+                    }
                 }
             }
         }
@@ -321,7 +325,7 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         findViewById<Button>(R.id.btnRestoreBackup).setOnClickListener {
-            if (isConfigurationEditable()) {
+            if (isConfigurationEditableOrSessionUnlocked()) {
                 restoreAuthorizedForNextPick = true
                 restoreBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
             } else {
@@ -374,6 +378,7 @@ class SettingsActivity : AppCompatActivity() {
     private fun registerPasscodeResultListeners() {
         supportFragmentManager.setFragmentResultListener(REQ_DISABLE_TAMPER, this) { _, _ ->
             val app = application as FocryptApp
+            app.passcodeSession.lock()
             val updated = app.configRepository.disableTamperProtection()
             DevicePolicyController.syncDeviceOwnerRestrictions(this, updated.tamperConfig)
             DevicePolicyController.deactivateDeviceAdmin(this)
@@ -381,6 +386,7 @@ class SettingsActivity : AppCompatActivity() {
         }
         supportFragmentManager.setFragmentResultListener(REQ_CLEAR_DEVICE_OWNER, this) { _, _ ->
             val app = application as FocryptApp
+            app.passcodeSession.lock()
             val updated = app.configRepository.disableTamperProtection()
             DevicePolicyController.syncDeviceOwnerRestrictions(this, updated.tamperConfig)
             DevicePolicyController.clearDeviceOwner(this)
@@ -418,14 +424,18 @@ class SettingsActivity : AppCompatActivity() {
             }
 
             ScheduleChangePolicy.RequiresPasscode -> {
-                val payload = Bundle().apply { putInt(EXTRA_TARGET_MINUTES, targetMinutes) }
-                showPasscodeVerifyDialog(
-                    requestKey = REQ_CHANGE_LOCK_BUFFER,
-                    subtitleRes = R.string.tamper_verify_weaken_settings,
-                    confirmLabelRes = R.string.btn_continue,
-                    isDestructive = false,
-                    payload = payload,
-                )
+                if (app.passcodeSession.isUnlocked(config.tamperConfig)) {
+                    app.configRepository.setPreStartLockMinutes(targetMinutes)
+                } else {
+                    val payload = Bundle().apply { putInt(EXTRA_TARGET_MINUTES, targetMinutes) }
+                    showPasscodeVerifyDialog(
+                        requestKey = REQ_CHANGE_LOCK_BUFFER,
+                        subtitleRes = R.string.tamper_verify_weaken_settings,
+                        confirmLabelRes = R.string.btn_continue,
+                        isDestructive = false,
+                        payload = payload,
+                    )
+                }
             }
         }
     }
@@ -434,6 +444,13 @@ class SettingsActivity : AppCompatActivity() {
         val app = application as FocryptApp
         val config = app.configRepository.getConfig()
         return app.decisionEngine.canModifyConfiguration(config, ZonedDateTime.now())
+    }
+
+    private fun isConfigurationEditableOrSessionUnlocked(): Boolean {
+        val app = application as FocryptApp
+        val config = app.configRepository.getConfig()
+        return app.decisionEngine.canModifyConfiguration(config, ZonedDateTime.now()) ||
+            app.passcodeSession.isUnlocked(config.tamperConfig)
     }
 
     private fun showPasscodeVerifyDialog(
@@ -564,7 +581,7 @@ class SettingsActivity : AppCompatActivity() {
                                 }
                             }
                         }
-                        if (!preAuthorized && !isConfigurationEditable()) {
+                        if (!preAuthorized && !isConfigurationEditableOrSessionUnlocked()) {
                             showPasscodeVerifyDialog(
                                 requestKey = REQ_RESTORE_BACKUP,
                                 subtitleRes = R.string.tamper_verify_restore_backup,

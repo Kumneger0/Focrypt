@@ -191,9 +191,10 @@ class UsageLimitEditorDialog : DialogFragment() {
                     dismiss()
                     return@setOnClickListener
                 }
+                val currentConfig = app.configRepository.getConfig()
                 val reached = isRuleReachedToday(app, currentExisting)
                 when (ScheduleTighteningChecker.evaluateUsageRuleDeletePolicy(
-                    config = app.configRepository.getConfig(),
+                    config = currentConfig,
                     isLimitReachedToday = reached,
                 )) {
                     ScheduleChangePolicy.Allowed -> {
@@ -206,7 +207,10 @@ class UsageLimitEditorDialog : DialogFragment() {
                     }
 
                     ScheduleChangePolicy.RequiresPasscode -> {
-                        if (childFragmentManager.findFragmentByTag(PasscodeVerifyDialog.TAG) == null) {
+                        if (app.passcodeSession.isUnlocked(currentConfig.tamperConfig)) {
+                            app.configRepository.deleteUsageLimit(ruleId)
+                            dismiss()
+                        } else if (childFragmentManager.findFragmentByTag(PasscodeVerifyDialog.TAG) == null) {
                             PasscodeVerifyDialog.newInstance(
                                 requestKey = REQ_CONFIRM_DELETE,
                                 subtitle = getString(R.string.tamper_verify_weaken_usage_limit),
@@ -236,9 +240,10 @@ class UsageLimitEditorDialog : DialogFragment() {
                 dismiss()
                 return@setOnClickListener
             }
+            val currentConfig = app.configRepository.getConfig()
             val reached = isRuleReachedToday(app, existing)
             when (ScheduleTighteningChecker.evaluateUsageRuleEditPolicy(
-                config = app.configRepository.getConfig(),
+                config = currentConfig,
                 existing = existing,
                 updated = rule,
                 isLimitReachedToday = reached,
@@ -253,7 +258,10 @@ class UsageLimitEditorDialog : DialogFragment() {
                 }
 
                 ScheduleChangePolicy.RequiresPasscode -> {
-                    if (childFragmentManager.findFragmentByTag(PasscodeVerifyDialog.TAG) == null) {
+                    if (app.passcodeSession.isUnlocked(currentConfig.tamperConfig)) {
+                        app.configRepository.upsertUsageLimit(rule)
+                        dismiss()
+                    } else if (childFragmentManager.findFragmentByTag(PasscodeVerifyDialog.TAG) == null) {
                         PasscodeVerifyDialog.newInstance(
                             requestKey = REQ_CONFIRM_WEAKEN_SAVE,
                             subtitle = getString(R.string.tamper_verify_weaken_usage_limit),
