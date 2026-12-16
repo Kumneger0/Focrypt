@@ -241,6 +241,7 @@ class ConfigRepository(context: Context) {
         durationMinutes: Int,
         nowEpochMs: Long = System.currentTimeMillis(),
         blockedWebsites: Set<String> = emptySet(),
+        allowEssentialApps: Boolean = true,
     ): BlockerConfig {
         if ((blockMode == BlockMode.BLOCKLIST && blockedPackages.isEmpty() && blockedWebsites.isEmpty()) ||
             durationMinutes !in QuickLockSession.MIN_DURATION_MINUTES..QuickLockSession.MAX_DURATION_MINUTES
@@ -254,6 +255,7 @@ class ConfigRepository(context: Context) {
                     blockedPackages = blockedPackages.toSet(),
                     blockedWebsites = blockedWebsites.toSet(),
                     blockMode = blockMode,
+                    allowEssentialApps = allowEssentialApps,
                     endsAtEpochMs = endsAtMs,
                 ),
             )
@@ -265,6 +267,7 @@ class ConfigRepository(context: Context) {
         blockMode: BlockMode,
         endsAtEpochMs: Long,
         blockedWebsites: Set<String> = emptySet(),
+        allowEssentialApps: Boolean = true,
     ): BlockerConfig {
         return updateConfig { current ->
             current.copy(
@@ -272,6 +275,7 @@ class ConfigRepository(context: Context) {
                     blockedPackages = packages.toSet(),
                     blockedWebsites = blockedWebsites.toSet(),
                     blockMode = blockMode,
+                    allowEssentialApps = allowEssentialApps,
                     endsAtEpochMs = endsAtEpochMs,
                 ),
             )

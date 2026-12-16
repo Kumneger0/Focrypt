@@ -26,6 +26,7 @@ class QuickLockDialog : DialogFragment() {
     private val selectedPackages = LinkedHashSet<String>()
     private var initialWebsitesText: String = ""
     private var blockMode: BlockMode = BlockMode.BLOCKLIST
+    private var allowEssentialApps: Boolean = true
     private var isTighteningActive: Boolean = false
     private var initialRemainingMinutesOnOpen: Int = 0
 
@@ -34,6 +35,7 @@ class QuickLockDialog : DialogFragment() {
     private lateinit var editQuickLockWebsites: EditText
     private lateinit var quickLockErrorText: TextView
     private lateinit var checkAllowOnlyApps: CheckBox
+    private lateinit var checkAllowEssentialApps: CheckBox
 
     private val appPickerLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -64,6 +66,7 @@ class QuickLockDialog : DialogFragment() {
             blockMode = BlockMode.valueOf(
                 savedInstanceState.getString(STATE_BLOCK_MODE, BlockMode.BLOCKLIST.name),
             )
+            allowEssentialApps = savedInstanceState.getBoolean(STATE_ALLOW_ESSENTIAL_APPS, true)
             isTighteningActive = savedInstanceState.getBoolean(STATE_TIGHTENING_ACTIVE, false)
             initialRemainingMinutesOnOpen = savedInstanceState.getInt(STATE_INITIAL_REMAINING_MINUTES, 0)
         } else {
@@ -73,6 +76,7 @@ class QuickLockDialog : DialogFragment() {
             if (activeSession != null) {
                 isTighteningActive = true
                 blockMode = activeSession.blockMode
+                allowEssentialApps = activeSession.allowEssentialApps
                 selectedPackages.addAll(activeSession.blockedPackages)
                 initialWebsitesText = activeSession.blockedWebsites.joinToString(", ")
                 val remainingMin = ceil(activeSession.remainingMs(nowMs) / 60_000.0).toInt().coerceAtLeast(1)
@@ -96,6 +100,7 @@ class QuickLockDialog : DialogFragment() {
             if (::editQuickLockWebsites.isInitialized) editQuickLockWebsites.text.toString() else initialWebsitesText,
         )
         outState.putString(STATE_BLOCK_MODE, blockMode.name)
+        outState.putBoolean(STATE_ALLOW_ESSENTIAL_APPS, allowEssentialApps)
         outState.putBoolean(STATE_TIGHTENING_ACTIVE, isTighteningActive)
         outState.putInt(STATE_INITIAL_REMAINING_MINUTES, initialRemainingMinutesOnOpen)
     }
@@ -110,6 +115,7 @@ class QuickLockDialog : DialogFragment() {
         editQuickLockWebsites = view.findViewById(R.id.editQuickLockWebsites)
         editQuickLockWebsites.setText(initialWebsitesText)
         checkAllowOnlyApps = view.findViewById(R.id.checkAllowOnlyApps)
+        checkAllowEssentialApps = view.findViewById(R.id.checkAllowEssentialApps)
         quickLockErrorText = view.findViewById(R.id.quickLockErrorText)
         val btnStart: Button = view.findViewById(R.id.btnQuickLockStart)
 
@@ -124,9 +130,15 @@ class QuickLockDialog : DialogFragment() {
         }
 
         checkAllowOnlyApps.isChecked = blockMode == BlockMode.ALLOWLIST
+        checkAllowEssentialApps.isChecked = allowEssentialApps
+        checkAllowEssentialApps.visibility = if (blockMode == BlockMode.ALLOWLIST) View.VISIBLE else View.GONE
         checkAllowOnlyApps.setOnCheckedChangeListener { _, isChecked ->
             blockMode = if (isChecked) BlockMode.ALLOWLIST else BlockMode.BLOCKLIST
+            checkAllowEssentialApps.visibility = if (isChecked) View.VISIBLE else View.GONE
             updateAppsSummary()
+        }
+        checkAllowEssentialApps.setOnCheckedChangeListener { _, isChecked ->
+            allowEssentialApps = isChecked
         }
 
         editQuickLockMinutes.setText(initialMinutesText)
@@ -214,6 +226,7 @@ class QuickLockDialog : DialogFragment() {
                         updatedMode = blockMode,
                         updatedEndsAtEpochMs = targetEndsAt,
                         updatedWebsites = parsedWebsites,
+                        updatedAllowEssentialApps = allowEssentialApps,
                     )
                 ) {
                     quickLockErrorText.setText(R.string.quick_lock_error_weaken)
@@ -226,6 +239,7 @@ class QuickLockDialog : DialogFragment() {
                     blockMode = blockMode,
                     endsAtEpochMs = targetEndsAt,
                     blockedWebsites = parsedWebsites,
+                    allowEssentialApps = allowEssentialApps,
                 )
                 dismiss()
                 return@setOnClickListener
@@ -238,6 +252,7 @@ class QuickLockDialog : DialogFragment() {
                 durationMinutes = minutes,
                 nowEpochMs = nowMs,
                 blockedWebsites = parsedWebsites,
+                allowEssentialApps = allowEssentialApps,
             )
             dismiss()
         }
@@ -281,6 +296,7 @@ class QuickLockDialog : DialogFragment() {
         private const val STATE_PACKAGES = "state_packages"
         private const val STATE_WEBSITES = "state_websites"
         private const val STATE_BLOCK_MODE = "state_block_mode"
+        private const val STATE_ALLOW_ESSENTIAL_APPS = "state_allow_essential_apps"
         private const val STATE_TIGHTENING_ACTIVE = "state_tightening_active"
         private const val STATE_INITIAL_REMAINING_MINUTES = "state_initial_remaining_minutes"
 

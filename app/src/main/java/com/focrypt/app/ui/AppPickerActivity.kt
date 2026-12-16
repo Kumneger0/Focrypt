@@ -15,6 +15,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.focrypt.app.R
@@ -25,8 +26,17 @@ import java.util.concurrent.Executors
 
 class AppPickerActivity : AppCompatActivity() {
 
+    private enum class AppFilter {
+        ALL,
+        USER,
+        SYSTEM,
+    }
+
     private lateinit var selectedCountText: TextView
     private lateinit var searchInput: EditText
+    private lateinit var btnFilterAll: Button
+    private lateinit var btnFilterUser: Button
+    private lateinit var btnFilterSystem: Button
     private lateinit var appsRecyclerView: RecyclerView
     private lateinit var appsLoading: ProgressBar
     private lateinit var appsEmptyText: TextView
@@ -38,6 +48,7 @@ class AppPickerActivity : AppCompatActivity() {
     private var allowedToSelectPackages: Set<String>? = null
     private var allApps: List<InstalledApp> = emptyList()
     private var currentQuery: String = ""
+    private var currentFilter: AppFilter = AppFilter.ALL
     private var appsLoaded: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -48,6 +59,9 @@ class AppPickerActivity : AppCompatActivity() {
 
         selectedCountText = findViewById(R.id.selectedCountText)
         searchInput = findViewById(R.id.searchInput)
+        btnFilterAll = findViewById(R.id.btnFilterAll)
+        btnFilterUser = findViewById(R.id.btnFilterUser)
+        btnFilterSystem = findViewById(R.id.btnFilterSystem)
         appsRecyclerView = findViewById(R.id.appsRecyclerView)
         appsLoading = findViewById(R.id.appsLoading)
         appsEmptyText = findViewById(R.id.appsEmptyText)
@@ -61,6 +75,9 @@ class AppPickerActivity : AppCompatActivity() {
                 .getStringArrayList(STATE_ALLOWED_TO_SELECT)
                 ?.toSet()
             currentQuery = savedInstanceState.getString(STATE_QUERY, "")
+            currentFilter = runCatching {
+                AppFilter.valueOf(savedInstanceState.getString(STATE_FILTER, AppFilter.ALL.name))
+            }.getOrDefault(AppFilter.ALL)
             searchInput.setText(currentQuery)
         } else {
             selectedPackages.addAll(
@@ -122,6 +139,11 @@ class AppPickerActivity : AppCompatActivity() {
             }
         })
 
+        btnFilterAll.setOnClickListener { selectFilter(AppFilter.ALL) }
+        btnFilterUser.setOnClickListener { selectFilter(AppFilter.USER) }
+        btnFilterSystem.setOnClickListener { selectFilter(AppFilter.SYSTEM) }
+        renderFilterButtons()
+
         updateSelectedCount()
         loadInstalledApps()
     }
@@ -129,6 +151,7 @@ class AppPickerActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(STATE_QUERY, currentQuery)
+        outState.putString(STATE_FILTER, currentFilter.name)
         outState.putStringArrayList(STATE_SELECTED, ArrayList(selectedPackages))
         outState.putStringArrayList(STATE_LOCKED_SELECTED, ArrayList(lockedSelectedPackages))
         allowedToSelectPackages?.let {
@@ -166,14 +189,48 @@ class AppPickerActivity : AppCompatActivity() {
         }
     }
 
+    private fun selectFilter(filter: AppFilter) {
+        if (currentFilter == filter) return
+        currentFilter = filter
+        renderFilterButtons()
+        if (appsLoaded) {
+            applyFilterAndRender()
+        }
+    }
+
+    private fun renderFilterButtons() {
+        val options = listOf(
+            AppFilter.ALL to btnFilterAll,
+            AppFilter.USER to btnFilterUser,
+            AppFilter.SYSTEM to btnFilterSystem,
+        )
+        for ((filter, button) in options) {
+            val selected = currentFilter == filter
+            button.setBackgroundResource(
+                if (selected) R.drawable.bg_btn_primary else R.drawable.bg_btn_secondary,
+            )
+            button.setTextColor(
+                ContextCompat.getColor(
+                    this,
+                    if (selected) R.color.text_on_accent else R.color.text_primary,
+                ),
+            )
+        }
+    }
+
     private fun applyFilterAndRender() {
         updateSelectedCount()
 
+        val byCategory = when (currentFilter) {
+            AppFilter.ALL -> allApps
+            AppFilter.USER -> allApps.filter { !it.isSystemApp }
+            AppFilter.SYSTEM -> allApps.filter { it.isSystemApp }
+        }
         val query = currentQuery.trim()
         val filtered = if (query.isEmpty()) {
-            allApps
+            byCategory
         } else {
-            allApps.filter { app ->
+            byCategory.filter { app ->
                 app.label.contains(query, ignoreCase = true) ||
                     app.packageName.contains(query, ignoreCase = true)
             }
@@ -210,6 +267,7 @@ class AppPickerActivity : AppCompatActivity() {
         const val EXTRA_RESULT_SELECTED_PACKAGES = "extra_result_selected_packages"
 
         private const val STATE_QUERY = "state_query"
+        private const val STATE_FILTER = "state_filter"
         private const val STATE_SELECTED = "state_selected"
         private const val STATE_LOCKED_SELECTED = "state_locked_selected"
         private const val STATE_ALLOWED_TO_SELECT = "state_allowed_to_select"

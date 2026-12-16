@@ -48,6 +48,7 @@ class ScheduleEditorDialog : DialogFragment() {
     private val selectedPackages = LinkedHashSet<String>()
     private var initialWebsitesText: String = ""
     private var blockMode: BlockMode = BlockMode.BLOCKLIST
+    private var allowEssentialApps: Boolean = true
 
     private lateinit var nameInput: EditText
     private lateinit var editBlockedWebsites: EditText
@@ -59,6 +60,7 @@ class ScheduleEditorDialog : DialogFragment() {
     private lateinit var daysErrorText: TextView
     private lateinit var scheduleAppsSummary: TextView
     private lateinit var checkAllowOnlyApps: CheckBox
+    private lateinit var checkAllowEssentialApps: CheckBox
     private lateinit var checkAllowBreaks: CheckBox
     private lateinit var breakInputsContainer: LinearLayout
     private lateinit var editBreakDuration: EditText
@@ -106,6 +108,7 @@ class ScheduleEditorDialog : DialogFragment() {
             selectedPackages.addAll(savedInstanceState.getStringArrayList(STATE_PACKAGES).orEmpty())
             initialWebsitesText = savedInstanceState.getString(STATE_WEBSITES, "")
             blockMode = BlockMode.valueOf(savedInstanceState.getString(STATE_BLOCK_MODE, BlockMode.BLOCKLIST.name))
+            allowEssentialApps = savedInstanceState.getBoolean(STATE_ALLOW_ESSENTIAL_APPS, true)
         } else {
             val args = arguments
             val existingId = args?.getString(ARG_ID)
@@ -129,6 +132,7 @@ class ScheduleEditorDialog : DialogFragment() {
                     .orEmpty()
                     .joinToString(", ")
                 blockMode = BlockMode.valueOf(args.getString(ARG_BLOCK_MODE, BlockMode.BLOCKLIST.name))
+                allowEssentialApps = args.getBoolean(ARG_ALLOW_ESSENTIAL_APPS, true)
             } else {
                 isEditing = false
                 scheduleId = UUID.randomUUID().toString()
@@ -166,6 +170,7 @@ class ScheduleEditorDialog : DialogFragment() {
             if (::editBlockedWebsites.isInitialized) editBlockedWebsites.text.toString() else initialWebsitesText,
         )
         outState.putString(STATE_BLOCK_MODE, blockMode.name)
+        outState.putBoolean(STATE_ALLOW_ESSENTIAL_APPS, allowEssentialApps)
     }
 
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
@@ -183,10 +188,17 @@ class ScheduleEditorDialog : DialogFragment() {
         editBlockedWebsites = view.findViewById(R.id.editBlockedWebsites)
         editBlockedWebsites.setText(initialWebsitesText)
         checkAllowOnlyApps = view.findViewById(R.id.checkAllowOnlyApps)
+        checkAllowEssentialApps = view.findViewById(R.id.checkAllowEssentialApps)
         checkAllowOnlyApps.isChecked = blockMode == BlockMode.ALLOWLIST
+        checkAllowEssentialApps.isChecked = allowEssentialApps
+        checkAllowEssentialApps.visibility = if (blockMode == BlockMode.ALLOWLIST) View.VISIBLE else View.GONE
         checkAllowOnlyApps.setOnCheckedChangeListener { _, isChecked ->
             blockMode = if (isChecked) BlockMode.ALLOWLIST else BlockMode.BLOCKLIST
+            checkAllowEssentialApps.visibility = if (isChecked) View.VISIBLE else View.GONE
             updateAppsSummary()
+        }
+        checkAllowEssentialApps.setOnCheckedChangeListener { _, isChecked ->
+            allowEssentialApps = isChecked
         }
         val btnSelectScheduleApps: Button = view.findViewById(R.id.btnSelectScheduleApps)
         checkAllowBreaks = view.findViewById(R.id.checkAllowBreaks)
@@ -466,6 +478,7 @@ class ScheduleEditorDialog : DialogFragment() {
             blockedPackages = selectedPackages.toSet(),
             blockedWebsites = WebsiteMatcher.parseEntries(editBlockedWebsites.text.toString()),
             blockMode = blockMode,
+            allowEssentialApps = allowEssentialApps,
             breakDurationMinutes = breakDuration,
             breakIntervalMinutes = breakInterval,
         )
@@ -594,6 +607,7 @@ class ScheduleEditorDialog : DialogFragment() {
             blockedPackages = args.getStringArrayList(ARG_BLOCKED_PACKAGES).orEmpty().toSet(),
             blockedWebsites = args.getStringArrayList(ARG_BLOCKED_WEBSITES).orEmpty().toSet(),
             blockMode = BlockMode.valueOf(args.getString(ARG_BLOCK_MODE, BlockMode.BLOCKLIST.name)),
+            allowEssentialApps = args.getBoolean(ARG_ALLOW_ESSENTIAL_APPS, true),
             breakDurationMinutes = args.getInt(ARG_BREAK_DURATION, 0),
             breakIntervalMinutes = args.getInt(ARG_BREAK_INTERVAL, 0),
         )
@@ -728,6 +742,7 @@ class ScheduleEditorDialog : DialogFragment() {
         private const val ARG_BLOCKED_PACKAGES = "arg_blocked_packages"
         private const val ARG_BLOCKED_WEBSITES = "arg_blocked_websites"
         private const val ARG_BLOCK_MODE = "arg_block_mode"
+        private const val ARG_ALLOW_ESSENTIAL_APPS = "arg_allow_essential_apps"
 
         private const val REQ_CONFIRM_WEAKEN_SAVE = "req_confirm_weaken_save"
         private const val REQ_CONFIRM_DELETE = "req_confirm_delete"
@@ -744,6 +759,7 @@ class ScheduleEditorDialog : DialogFragment() {
         private const val STATE_PACKAGES = "state_packages"
         private const val STATE_WEBSITES = "state_websites"
         private const val STATE_BLOCK_MODE = "state_block_mode"
+        private const val STATE_ALLOW_ESSENTIAL_APPS = "state_allow_essential_apps"
 
         fun newInstance(existing: BlockSchedule?): ScheduleEditorDialog {
             val dialog = ScheduleEditorDialog()
@@ -760,6 +776,7 @@ class ScheduleEditorDialog : DialogFragment() {
                     putStringArrayList(ARG_BLOCKED_PACKAGES, ArrayList(existing.blockedPackages))
                     putStringArrayList(ARG_BLOCKED_WEBSITES, ArrayList(existing.blockedWebsites))
                     putString(ARG_BLOCK_MODE, existing.blockMode.name)
+                    putBoolean(ARG_ALLOW_ESSENTIAL_APPS, existing.allowEssentialApps)
                 }
             }
             return dialog

@@ -29,6 +29,7 @@ object ConfigSerializer {
     private const val KEY_BLOCKED_PACKAGES = "blockedPackages"
     private const val KEY_BLOCKED_WEBSITES = "blockedWebsites"
     private const val KEY_BLOCK_MODE = "blockMode"
+    private const val KEY_ALLOW_ESSENTIAL_APPS = "allowEssentialApps"
     private const val KEY_SCHEDULES = "schedules"
     private const val KEY_USAGE_LIMITS = "usageLimits"
     private const val KEY_TAMPER = "tamper"
@@ -114,6 +115,7 @@ object ConfigSerializer {
             }
             quickLockObj.put(KEY_BLOCKED_WEBSITES, sitesArray)
             quickLockObj.put(KEY_BLOCK_MODE, quickLock.blockMode.name)
+            quickLockObj.put(KEY_ALLOW_ESSENTIAL_APPS, quickLock.allowEssentialApps)
             quickLockObj.put(KEY_QUICK_LOCK_ENDS_AT, quickLock.endsAtEpochMs)
             root.put(KEY_QUICK_LOCK, quickLockObj)
         }
@@ -237,6 +239,7 @@ object ConfigSerializer {
             }
             obj.put(KEY_BLOCKED_WEBSITES, websitesArray)
             obj.put(KEY_BLOCK_MODE, schedule.blockMode.name)
+            obj.put(KEY_ALLOW_ESSENTIAL_APPS, schedule.allowEssentialApps)
 
             obj.put(KEY_BREAK_DURATION, schedule.breakDurationMinutes)
             obj.put(KEY_BREAK_INTERVAL, schedule.breakIntervalMinutes)
@@ -343,6 +346,7 @@ object ConfigSerializer {
             .mapNotNullTo(LinkedHashSet()) { WebsiteMatcher.normalizeEntry(it) }
             .toSet()
         val blockMode = BlockMode.valueOf(obj.optString(KEY_BLOCK_MODE, BlockMode.BLOCKLIST.name))
+        val allowEssentialApps = obj.optBoolean(KEY_ALLOW_ESSENTIAL_APPS, true)
         val endsAt = obj.optLong(KEY_QUICK_LOCK_ENDS_AT, 0L).coerceAtLeast(0L)
         if (blockMode == BlockMode.BLOCKLIST && packages.isEmpty() && websites.isEmpty()) return null
         if (endsAt <= 0L) return null
@@ -350,6 +354,7 @@ object ConfigSerializer {
             blockedPackages = packages,
             blockedWebsites = websites,
             blockMode = blockMode,
+            allowEssentialApps = allowEssentialApps,
             endsAtEpochMs = endsAt,
         )
     }
@@ -379,6 +384,7 @@ object ConfigSerializer {
             .toSet()
 
         val blockMode = BlockMode.valueOf(obj.optString(KEY_BLOCK_MODE, BlockMode.BLOCKLIST.name))
+        val allowEssentialApps = obj.optBoolean(KEY_ALLOW_ESSENTIAL_APPS, true)
 
         val rawDuration = obj.optInt(KEY_BREAK_DURATION, 0)
         val rawInterval = obj.optInt(KEY_BREAK_INTERVAL, 0)
@@ -408,6 +414,7 @@ object ConfigSerializer {
             blockedPackages = blockedPackages,
             blockedWebsites = blockedWebsites,
             blockMode = blockMode,
+            allowEssentialApps = allowEssentialApps,
             breakDurationMinutes = breakDuration,
             breakIntervalMinutes = breakInterval,
         )

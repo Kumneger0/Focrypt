@@ -4,6 +4,7 @@ data class QuickLockSession(
     val blockedPackages: Set<String> = emptySet(),
     val blockedWebsites: Set<String> = emptySet(),
     val blockMode: BlockMode = BlockMode.BLOCKLIST,
+    val allowEssentialApps: Boolean = true,
     val endsAtEpochMs: Long = 0L,
 ) {
     fun isActive(nowEpochMs: Long): Boolean {

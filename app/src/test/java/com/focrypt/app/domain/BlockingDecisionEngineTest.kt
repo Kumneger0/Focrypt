@@ -457,4 +457,134 @@ class BlockingDecisionEngineTest {
         assertEquals(BlockSource.TAMPER_PROTECTION, (duringUsageLimit as BlockDecision.Blocked).source)
         assertEquals(TamperBlockReason.APP_STORES, duringUsageLimit.tamperReason)
     }
+
+    @Test
+    fun allowlistHonorsEssentialAppsAndNeverBlocksNonLauncherSystemPackages() {
+        val engine = BlockingDecisionEngine(selfPackageName = selfPkg)
+        val essential = setOf(
+            "com.google.android.apps.messaging",
+            "com.google.android.contacts",
+            "com.google.android.deskclock",
+            "com.android.settings",
+        )
+        val launchable = essential + setOf("org.telegram.messenger", "com.google.android.youtube")
+        val isLaunchable: (String) -> Boolean = { it in launchable }
+
+        val allowTelegramSchedule = morningSchedule.copy(
+            blockMode = BlockMode.ALLOWLIST,
+            blockedPackages = setOf("org.telegram.messenger"),
+            allowEssentialApps = true,
+        )
+        val defaultConfig = BlockerConfig(schedules = listOf(allowTelegramSchedule))
+
+        // Allowed app (Telegram) passes
+        assertEquals(
+            BlockDecision.Allowed(AllowReason.NOT_BLOCKED),
+            engine.evaluate(
+                ForegroundContext(packageName = "org.telegram.messenger"),
+                defaultConfig,
+                now,
+                essentialPackages = essential,
+                isLaunchablePackage = isLaunchable,
+            ),
+        )
+        // Essential apps pass when allowEssentialApps = true
+        for (pkg in essential) {
+            assertEquals(
+                BlockDecision.Allowed(AllowReason.NOT_BLOCKED),
+                engine.evaluate(
+                    ForegroundContext(packageName = pkg),
+                    defaultConfig,
+                    now,
+                    essentialPackages = essential,
+                    isLaunchablePackage = isLaunchable,
+                ),
+            )
+        }
+        // Hidden / non-launcher OS helper packages (permission controller, call UI, share sheet) pass
+        assertEquals(
+            BlockDecision.Allowed(AllowReason.NOT_BLOCKED),
+            engine.evaluate(
+                ForegroundContext(packageName = "com.android.permissioncontroller"),
+                defaultConfig,
+                now,
+                essentialPackages = essential,
+                isLaunchablePackage = isLaunchable,
+            ),
+        )
+        // Distracting launchable app is blocked
+        val ytBlocked = engine.evaluate(
+            ForegroundContext(packageName = "com.google.android.youtube"),
+            defaultConfig,
+            now,
+            essentialPackages = essential,
+            isLaunchablePackage = isLaunchable,
+        )
+        assertTrue(ytBlocked is BlockDecision.Blocked)
+        assertEquals(BlockSource.USER_SCHEDULE, (ytBlocked as BlockDecision.Blocked).source)
+
+        // When allowEssentialApps = false, essential launchable apps (SMS/Clock) ARE blocked,
+        // while non-launcher OS helpers STILL pass
+        val strictSchedule = allowTelegramSchedule.copy(allowEssentialApps = false)
+        val strictConfig = BlockerConfig(schedules = listOf(strictSchedule))
+        assertTrue(
+            engine.evaluate(
+                ForegroundContext(packageName = "com.google.android.apps.messaging"),
+                strictConfig,
+                now,
+                essentialPackages = essential,
+                isLaunchablePackage = isLaunchable,
+            ) is BlockDecision.Blocked,
+        )
+        assertEquals(
+            BlockDecision.Allowed(AllowReason.NOT_BLOCKED),
+            engine.evaluate(
+                ForegroundContext(packageName = "com.samsung.android.app.telephonyui"),
+                strictConfig,
+                now,
+                essentialPackages = essential,
+                isLaunchablePackage = isLaunchable,
+            ),
+        )
+
+        // Quick Lock Allowlist honors allowEssentialApps and non-launcher packages the same way
+        val nowMs = now.toInstant().toEpochMilli()
+        val qlDefault = BlockerConfig(
+            quickLock = QuickLockSession(
+                blockedPackages = setOf("org.telegram.messenger"),
+                blockMode = BlockMode.ALLOWLIST,
+                allowEssentialApps = true,
+                endsAtEpochMs = nowMs + 60_000L,
+            ),
+        )
+        assertEquals(
+            BlockDecision.Allowed(AllowReason.NO_ACTIVE_SCHEDULE),
+            engine.evaluate(
+                ForegroundContext(packageName = "com.google.android.apps.messaging"),
+                qlDefault,
+                now,
+                essentialPackages = essential,
+                isLaunchablePackage = isLaunchable,
+            ),
+        )
+        assertEquals(
+            BlockDecision.Allowed(AllowReason.NO_ACTIVE_SCHEDULE),
+            engine.evaluate(
+                ForegroundContext(packageName = "com.android.permissioncontroller"),
+                qlDefault,
+                now,
+                essentialPackages = essential,
+                isLaunchablePackage = isLaunchable,
+            ),
+        )
+        assertTrue(
+            engine.evaluate(
+                ForegroundContext(packageName = "com.google.android.youtube"),
+                qlDefault,
+                now,
+                essentialPackages = essential,
+                isLaunchablePackage = isLaunchable,
+            ) is BlockDecision.Blocked,
+        )
+    }
 }

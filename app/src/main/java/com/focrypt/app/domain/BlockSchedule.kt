@@ -19,6 +19,7 @@ data class BlockSchedule(
     val blockedPackages: Set<String> = emptySet(),
     val blockedWebsites: Set<String> = emptySet(),
     val blockMode: BlockMode = BlockMode.BLOCKLIST,
+    val allowEssentialApps: Boolean = true,
     val breakDurationMinutes: Int = 0,
     val breakIntervalMinutes: Int = 0,
 ) {

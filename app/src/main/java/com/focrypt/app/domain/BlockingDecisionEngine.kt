@@ -46,6 +46,8 @@ class BlockingDecisionEngine(
         now: ZonedDateTime,
         systemExemptPackages: Set<String> = emptySet(),
         usageByPackage: Map<String, PackageUsageToday> = emptyMap(),
+        essentialPackages: Set<String> = emptySet(),
+        isLaunchablePackage: ((String) -> Boolean)? = null,
     ): BlockDecision {
         return evaluate(
             context = ForegroundContext(packageName = packageName, className = className),
@@ -53,6 +55,8 @@ class BlockingDecisionEngine(
             now = now,
             systemExemptPackages = systemExemptPackages,
             usageByPackage = usageByPackage,
+            essentialPackages = essentialPackages,
+            isLaunchablePackage = isLaunchablePackage,
         )
     }
 
@@ -62,6 +66,8 @@ class BlockingDecisionEngine(
         now: ZonedDateTime,
         systemExemptPackages: Set<String> = emptySet(),
         usageByPackage: Map<String, PackageUsageToday> = emptyMap(),
+        essentialPackages: Set<String> = emptySet(),
+        isLaunchablePackage: ((String) -> Boolean)? = null,
     ): BlockDecision {
         val packageName = context.packageName
         if (packageName.isNullOrBlank()) {
@@ -93,7 +99,13 @@ class BlockingDecisionEngine(
         if (quickLock != null && quickLock.isActive(nowEpochMs)) {
             val isPackageTarget = when (quickLock.blockMode) {
                 BlockMode.BLOCKLIST -> packageName in quickLock.blockedPackages
-                BlockMode.ALLOWLIST -> packageName !in quickLock.blockedPackages
+                BlockMode.ALLOWLIST -> isAllowlistPackageBlocked(
+                    packageName = packageName,
+                    allowedPackages = quickLock.blockedPackages,
+                    allowEssentialApps = quickLock.allowEssentialApps,
+                    essentialPackages = essentialPackages,
+                    isLaunchablePackage = isLaunchablePackage,
+                )
             }
             val matchedWebsite = if (!isPackageTarget && context.currentUrl != null) {
                 WebsiteMatcher.findMatchingWebsite(context.currentUrl, quickLock.blockedWebsites)
@@ -118,7 +130,13 @@ class BlockingDecisionEngine(
             val matchingForTarget = active.filter { schedule ->
                 val isPackageMatch = when (schedule.blockMode) {
                     BlockMode.BLOCKLIST -> packageName in schedule.blockedPackages
-                    BlockMode.ALLOWLIST -> packageName !in schedule.blockedPackages
+                    BlockMode.ALLOWLIST -> isAllowlistPackageBlocked(
+                        packageName = packageName,
+                        allowedPackages = schedule.blockedPackages,
+                        allowEssentialApps = schedule.allowEssentialApps,
+                        essentialPackages = essentialPackages,
+                        isLaunchablePackage = isLaunchablePackage,
+                    )
                 }
                 if (isPackageMatch) {
                     matchedBySchedule[schedule.id] = null
@@ -191,6 +209,8 @@ class BlockingDecisionEngine(
         now: ZonedDateTime,
         systemExemptPackages: Set<String> = emptySet(),
         usageByPackage: Map<String, PackageUsageToday> = emptyMap(),
+        essentialPackages: Set<String> = emptySet(),
+        isLaunchablePackage: ((String) -> Boolean)? = null,
     ): BlockDecision {
         val primaryDecision = evaluate(
             context = primaryContext,
@@ -198,6 +218,8 @@ class BlockingDecisionEngine(
             now = now,
             systemExemptPackages = systemExemptPackages,
             usageByPackage = usageByPackage,
+            essentialPackages = essentialPackages,
+            isLaunchablePackage = isLaunchablePackage,
         )
         if (primaryDecision is BlockDecision.Blocked) {
             return primaryDecision
@@ -214,12 +236,27 @@ class BlockingDecisionEngine(
                 now = now,
                 systemExemptPackages = systemExemptPackages,
                 usageByPackage = usageByPackage,
+                essentialPackages = essentialPackages,
+                isLaunchablePackage = isLaunchablePackage,
             )
             if (secondary is BlockDecision.Blocked) {
                 return secondary
             }
         }
         return primaryDecision
+    }
+
+    private fun isAllowlistPackageBlocked(
+        packageName: String,
+        allowedPackages: Set<String>,
+        allowEssentialApps: Boolean,
+        essentialPackages: Set<String>,
+        isLaunchablePackage: ((String) -> Boolean)?,
+    ): Boolean {
+        if (packageName in allowedPackages) return false
+        if (allowEssentialApps && packageName in essentialPackages) return false
+        if (isLaunchablePackage != null && !isLaunchablePackage(packageName)) return false
+        return true
     }
 
     fun canModifyConfiguration(config: BlockerConfig, now: ZonedDateTime): Boolean {

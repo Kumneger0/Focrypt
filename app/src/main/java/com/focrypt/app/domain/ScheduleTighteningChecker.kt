@@ -223,11 +223,19 @@ object ScheduleTighteningChecker {
         updatedMode: BlockMode,
         updatedEndsAtEpochMs: Long,
         updatedWebsites: Set<String> = existing.blockedWebsites,
+        updatedAllowEssentialApps: Boolean = existing.allowEssentialApps,
     ): Boolean {
         if (updatedEndsAtEpochMs < existing.endsAtEpochMs) {
             return false
         }
         if (!updatedWebsites.containsAll(existing.blockedWebsites)) {
+            return false
+        }
+        if (existing.blockMode == BlockMode.ALLOWLIST &&
+            updatedMode == BlockMode.ALLOWLIST &&
+            !existing.allowEssentialApps &&
+            updatedAllowEssentialApps
+        ) {
             return false
         }
         return doPackagesTighten(existing.blockMode, existing.blockedPackages, updatedMode, updatedPackages)
@@ -324,7 +332,9 @@ object ScheduleTighteningChecker {
                 }
             }
             BlockMode.ALLOWLIST to BlockMode.ALLOWLIST -> {
-                if (!existing.blockedPackages.containsAll(updated.blockedPackages)) {
+                if (!existing.blockedPackages.containsAll(updated.blockedPackages) ||
+                    (!existing.allowEssentialApps && updated.allowEssentialApps)
+                ) {
                     reasons.add(WeakeningReason.ADDED_ALLOWED_APPS)
                 }
             }

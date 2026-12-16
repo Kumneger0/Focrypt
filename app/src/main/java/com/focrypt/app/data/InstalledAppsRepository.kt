@@ -2,10 +2,16 @@ package com.focrypt.app.data
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
 import android.graphics.drawable.Drawable
+import android.net.Uri
 import android.os.Build
+import android.provider.AlarmClock
+import android.provider.ContactsContract
+import android.provider.Settings
+import android.provider.Telephony
 import android.telecom.TelecomManager
 import android.view.inputmethod.InputMethodManager
 import java.util.concurrent.ConcurrentHashMap
@@ -14,6 +20,7 @@ data class InstalledApp(
     val packageName: String,
     val label: String,
     val icon: Drawable?,
+    val isSystemApp: Boolean = false,
 )
 
 object InstalledAppsRepository {
@@ -41,10 +48,13 @@ object InstalledAppsRepository {
                 null
             }
             labelCache[pkg] = label
+            val appFlags = activityInfo.applicationInfo?.flags ?: 0
+            val isSystem = (appFlags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0
             byPackage[pkg] = InstalledApp(
                 packageName = pkg,
                 label = label,
                 icon = icon,
+                isSystemApp = isSystem,
             )
         }
 
@@ -66,6 +76,12 @@ object InstalledAppsRepository {
             packages.add(pkg)
         }
         return packages
+    }
+
+    fun hasLauncherActivity(context: Context, packageName: String): Boolean {
+        return runCatching {
+            context.packageManager.getLaunchIntentForPackage(packageName) != null
+        }.getOrDefault(false)
     }
 
     fun getSystemExemptPackages(context: Context): Set<String> {
@@ -104,8 +120,12 @@ object InstalledAppsRepository {
         val pm = context.packageManager
         val result = LinkedHashSet<String>(CORE_TELECOM_AND_EMERGENCY_PACKAGES)
         val dialIntent = Intent(Intent.ACTION_DIAL)
+        val dialTelIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:"))
         val emergencyIntent = Intent("android.intent.action.DIAL_EMERGENCY")
-        for (info in queryActivities(pm, dialIntent) + queryActivities(pm, emergencyIntent)) {
+        val resolved = queryActivities(pm, dialIntent) +
+            queryActivities(pm, dialTelIntent) +
+            queryActivities(pm, emergencyIntent)
+        for (info in resolved) {
             val pkg = info.activityInfo?.packageName
             if (!pkg.isNullOrBlank()) {
                 result.add(pkg)
@@ -116,6 +136,39 @@ object InstalledAppsRepository {
             telecom?.defaultDialerPackage?.takeIf { it.isNotBlank() }?.let { result.add(it) }
         }
         return result
+    }
+
+    fun getEssentialUtilityPackages(context: Context): Set<String> {
+        val pm = context.packageManager
+        val result = LinkedHashSet<String>(getDialerAndEmergencyPackages(context))
+        result.add("com.android.settings")
+
+        runCatching {
+            Telephony.Sms.getDefaultSmsPackage(context)
+                ?.takeIf { it.isNotBlank() }
+                ?.let { result.add(it) }
+        }
+
+        val intents = listOf(
+            Intent(Settings.ACTION_SETTINGS),
+            Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")),
+            Intent(Intent.ACTION_SENDTO, Uri.parse("sms:")),
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MESSAGING),
+            Intent(Intent.ACTION_VIEW, ContactsContract.Contacts.CONTENT_URI),
+            Intent(Intent.ACTION_PICK, ContactsContract.Contacts.CONTENT_URI),
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CONTACTS),
+            Intent(AlarmClock.ACTION_SHOW_ALARMS),
+            Intent(AlarmClock.ACTION_SET_ALARM),
+        )
+        for (intent in intents) {
+            for (info in queryActivities(pm, intent)) {
+                val pkg = info.activityInfo?.packageName
+                if (!pkg.isNullOrBlank()) {
+                    result.add(pkg)
+                }
+            }
+        }
+        return result.toSet()
     }
 
     fun getAppLabel(context: Context, packageName: String): String {
@@ -154,6 +207,8 @@ object InstalledAppsRepository {
         "com.android.phone",
         "com.android.incallui",
         "com.samsung.android.incallui",
+        "com.samsung.android.dialer",
+        "com.samsung.android.app.telephonyui",
         "com.google.android.dialer",
         "com.android.emergency",
         "com.samsung.android.emergency",

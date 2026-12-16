@@ -66,7 +66,11 @@ class AppPickerAdapter(
                 iconView.setImageResource(R.drawable.ic_shield)
             }
             labelView.text = app.label
-            packageView.text = app.packageName
+            packageView.text = if (app.isSystemApp) {
+                itemView.context.getString(R.string.picker_system_badge_format, app.packageName)
+            } else {
+                app.packageName
+            }
             checkbox.isChecked = isSelected
             checkbox.isEnabled = !isLocked
             itemView.alpha = if (isLocked) 0.55f else 1f

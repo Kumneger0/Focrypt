@@ -125,6 +125,7 @@ object DevicePolicyController {
             emptySet()
         }
         val exempt = InstalledAppsRepository.getSystemExemptPackages(appContext)
+        val essential = InstalledAppsRepository.getEssentialUtilityPackages(appContext)
         val desired = AppSuspensionPlanner.computePackagesToSuspend(
             config = config,
             now = now,
@@ -135,6 +136,7 @@ object DevicePolicyController {
             breakEvaluator = breakEvaluator,
             usageLimitEvaluator = usageLimitEvaluator,
             usageByPackage = usageByPackage,
+            essentialPackages = essential,
         )
 
         val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

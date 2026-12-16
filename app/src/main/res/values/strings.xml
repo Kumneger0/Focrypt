@@ -146,6 +146,10 @@
     <string name="picker_done">Done</string>
     <string name="picker_search_hint">Search installed apps</string>
     <string name="picker_empty">No matching launchable apps found.</string>
+    <string name="picker_filter_all">All</string>
+    <string name="picker_filter_user">User</string>
+    <string name="picker_filter_system">System</string>
+    <string name="picker_system_badge_format">System · %1$s</string>
     <string name="picker_locked_toast">Locked while active — you can only make blocking stricter.</string>
     <string name="cd_back">Back</string>
 
@@ -166,6 +170,7 @@
     <string name="editor_websites_helper">Blocks matching domains in Chrome, Samsung Internet, Firefox, Brave, Edge, and DuckDuckGo.</string>
     <string name="editor_block_mode_label">App mode</string>
     <string name="editor_allow_only_apps">Allow only these apps (block everything else)</string>
+    <string name="editor_allow_essential_apps">Allow Phone, Messages, Contacts, Clock &amp; Settings</string>
     <string name="editor_allow_breaks">Allow scheduled breaks</string>
     <string name="editor_break_duration_label">Break (min)</string>
     <string name="editor_break_interval_label">Every (min)</string>

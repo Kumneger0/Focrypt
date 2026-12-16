@@ -664,6 +664,50 @@ class ScheduleTighteningCheckerTest {
         )
     }
 
+    @Test
+    fun allowEssentialAppsToggleFollowsTighteningRules() {
+        val defaultAllowlist = base.copy(
+            blockMode = BlockMode.ALLOWLIST,
+            blockedPackages = setOf("org.telegram.messenger"),
+            allowEssentialApps = true,
+        )
+        val strictAllowlist = defaultAllowlist.copy(allowEssentialApps = false)
+
+        // Disabling allowEssentialApps (true -> false) is strict tightening
+        assertTrue(ScheduleTighteningChecker.isStrictTighteningEdit(defaultAllowlist, strictAllowlist))
+        // Enabling allowEssentialApps (false -> true) widens allowed apps -> weakening
+        assertFalse(ScheduleTighteningChecker.isStrictTighteningEdit(strictAllowlist, defaultAllowlist))
+        assertEquals(
+            listOf(WeakeningReason.ADDED_ALLOWED_APPS),
+            ScheduleTighteningChecker.findWeakeningReasons(strictAllowlist, defaultAllowlist),
+        )
+
+        val strictQl = QuickLockSession(
+            blockedPackages = setOf("org.telegram.messenger"),
+            blockMode = BlockMode.ALLOWLIST,
+            allowEssentialApps = false,
+            endsAtEpochMs = 2_000_000L,
+        )
+        assertFalse(
+            ScheduleTighteningChecker.isStrictTighteningQuickLock(
+                existing = strictQl,
+                updatedPackages = strictQl.blockedPackages,
+                updatedMode = BlockMode.ALLOWLIST,
+                updatedEndsAtEpochMs = strictQl.endsAtEpochMs,
+                updatedAllowEssentialApps = true,
+            ),
+        )
+        assertTrue(
+            ScheduleTighteningChecker.isStrictTighteningQuickLock(
+                existing = strictQl.copy(allowEssentialApps = true),
+                updatedPackages = strictQl.blockedPackages,
+                updatedMode = BlockMode.ALLOWLIST,
+                updatedEndsAtEpochMs = strictQl.endsAtEpochMs,
+                updatedAllowEssentialApps = false,
+            ),
+        )
+    }
+
     private fun atUtc(year: Int, month: Int, day: Int, hour: Int, minute: Int): ZonedDateTime {
         return ZonedDateTime.of(year, month, day, hour, minute, 0, 0, utc)
     }

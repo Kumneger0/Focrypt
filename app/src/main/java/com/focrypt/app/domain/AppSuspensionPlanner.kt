@@ -40,6 +40,7 @@ object AppSuspensionPlanner {
         breakEvaluator: BreakEvaluator = BreakEvaluator(scheduleEvaluator),
         usageLimitEvaluator: UsageLimitEvaluator = UsageLimitEvaluator(),
         usageByPackage: Map<String, PackageUsageToday> = emptyMap(),
+        essentialPackages: Set<String> = emptySet(),
     ): Set<String> {
         val result = LinkedHashSet<String>()
         val nowMs = now.toInstant().toEpochMilli()
@@ -50,7 +51,9 @@ object AppSuspensionPlanner {
                 BlockMode.BLOCKLIST -> result.addAll(quickLock.blockedPackages)
                 BlockMode.ALLOWLIST -> {
                     for (pkg in candidateLaunchablePackages) {
-                        if (pkg !in quickLock.blockedPackages) {
+                        if (pkg !in quickLock.blockedPackages &&
+                            !(quickLock.allowEssentialApps && pkg in essentialPackages)
+                        ) {
                             result.add(pkg)
                         }
                     }
@@ -72,7 +75,9 @@ object AppSuspensionPlanner {
                 BlockMode.BLOCKLIST -> result.addAll(schedule.blockedPackages)
                 BlockMode.ALLOWLIST -> {
                     for (pkg in candidateLaunchablePackages) {
-                        if (pkg !in schedule.blockedPackages) {
+                        if (pkg !in schedule.blockedPackages &&
+                            !(schedule.allowEssentialApps && pkg in essentialPackages)
+                        ) {
                             result.add(pkg)
                         }
                     }

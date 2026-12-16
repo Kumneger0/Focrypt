@@ -110,5 +110,45 @@ class AppSuspensionPlannerTest {
                 selfPackageName = selfPkg,
             ),
         )
+
+        // Essential apps are preserved in Allowlist when allowEssentialApps = true,
+        // and suspended (except system-exempt/Settings) when allowEssentialApps = false
+        val essential = setOf(
+            "com.google.android.apps.messaging",
+            "com.google.android.deskclock",
+            "com.android.settings",
+        )
+        val candidatesWithEssential = candidates + essential
+        assertEquals(
+            setOf("com.example.ig", "com.example.games"),
+            AppSuspensionPlanner.computePackagesToSuspend(
+                config = allowlistConfig,
+                now = tuesdayTenAm,
+                candidateLaunchablePackages = candidatesWithEssential,
+                exemptPackages = exempt,
+                selfPackageName = selfPkg,
+                essentialPackages = essential,
+            ),
+        )
+
+        val strictAllowlistConfig = BlockerConfig(
+            schedules = listOf(allowlistSchedule.copy(allowEssentialApps = false)),
+        )
+        assertEquals(
+            setOf(
+                "com.example.ig",
+                "com.example.games",
+                "com.google.android.apps.messaging",
+                "com.google.android.deskclock",
+            ),
+            AppSuspensionPlanner.computePackagesToSuspend(
+                config = strictAllowlistConfig,
+                now = tuesdayTenAm,
+                candidateLaunchablePackages = candidatesWithEssential,
+                exemptPackages = exempt,
+                selfPackageName = selfPkg,
+                essentialPackages = essential,
+            ),
+        )
     }
 }

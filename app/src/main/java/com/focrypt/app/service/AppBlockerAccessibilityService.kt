@@ -9,10 +9,8 @@ import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
-import android.view.inputmethod.InputMethodManager
 import com.focrypt.app.FocryptApp
 import com.focrypt.app.R
-import com.focrypt.app.admin.DevicePolicyController
 import com.focrypt.app.data.InstalledAppsRepository
 import com.focrypt.app.domain.AllowReason
 import com.focrypt.app.domain.BlockDecision
@@ -32,6 +30,7 @@ import java.time.ZonedDateTime
 class AppBlockerAccessibilityService : AccessibilityService() {
 
     private var systemExemptPackages: Set<String> = DEFAULT_EXEMPT_PACKAGES
+    private var essentialPackages: Set<String> = emptySet()
     private var lastBlockedPackage: String? = null
     private var lastBlockElapsedMs: Long = 0L
 
@@ -65,7 +64,8 @@ class AppBlockerAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         isConnected = true
         activeInstance = this
-        systemExemptPackages = buildExemptPackages()
+        systemExemptPackages = InstalledAppsRepository.getSystemExemptPackages(this)
+        essentialPackages = InstalledAppsRepository.getEssentialUtilityPackages(this)
         // Warm in-memory config cache right after boot or service bind.
         val app = application as FocryptApp
         val config = app.configRepository.getConfig()
@@ -181,6 +181,8 @@ class AppBlockerAccessibilityService : AccessibilityService() {
                 now = now,
                 systemExemptPackages = systemExemptPackages,
                 usageByPackage = usageByPackage,
+                essentialPackages = essentialPackages,
+                isLaunchablePackage = { InstalledAppsRepository.hasLauncherActivity(this, it) },
             )
         } else {
             val visibleApps = collectVisibleAppPackages()
@@ -195,6 +197,8 @@ class AppBlockerAccessibilityService : AccessibilityService() {
                 now = now,
                 systemExemptPackages = systemExemptPackages,
                 usageByPackage = usageByPackage,
+                essentialPackages = essentialPackages,
+                isLaunchablePackage = { InstalledAppsRepository.hasLauncherActivity(this, it) },
             )
         }
 
@@ -332,7 +336,10 @@ class AppBlockerAccessibilityService : AccessibilityService() {
             .filter { schedule ->
                 when (schedule.blockMode) {
                     BlockMode.BLOCKLIST -> pkg in schedule.blockedPackages
-                    BlockMode.ALLOWLIST -> pkg !in schedule.blockedPackages
+                    BlockMode.ALLOWLIST ->
+                        pkg !in schedule.blockedPackages &&
+                            !(schedule.allowEssentialApps && pkg in essentialPackages) &&
+                            InstalledAppsRepository.hasLauncherActivity(this, pkg)
                 }
             }
             .map { schedule ->
@@ -366,6 +373,8 @@ class AppBlockerAccessibilityService : AccessibilityService() {
                 now = checkNow,
                 systemExemptPackages = systemExemptPackages,
                 usageByPackage = usage,
+                essentialPackages = essentialPackages,
+                isLaunchablePackage = { InstalledAppsRepository.hasLauncherActivity(this@AppBlockerAccessibilityService, it) },
             )
             if (decision is BlockDecision.Blocked) {
                 lastBlockedPackage = null
@@ -465,6 +474,8 @@ class AppBlockerAccessibilityService : AccessibilityService() {
             now = now,
             systemExemptPackages = systemExemptPackages,
             usageByPackage = usage,
+            essentialPackages = essentialPackages,
+            isLaunchablePackage = { InstalledAppsRepository.hasLauncherActivity(this, it) },
         )
         if (decision is BlockDecision.Blocked) {
             if (resetDebounce) {
@@ -640,21 +651,6 @@ class AppBlockerAccessibilityService : AccessibilityService() {
         if (!config.tamperConfig.guardDuringActiveLock) return false
         if (config.quickLock?.isActive(now.toInstant().toEpochMilli()) == true) return true
         return app.scheduleEvaluator.activeSchedules(config.schedules, now).any { it.hasBlockingEffect }
-    }
-
-    private fun buildExemptPackages(): Set<String> {
-        val exempt = LinkedHashSet<String>(DEFAULT_EXEMPT_PACKAGES)
-        exempt.addAll(InstalledAppsRepository.getDefaultLauncherPackages(this))
-        exempt.addAll(InstalledAppsRepository.getDialerAndEmergencyPackages(this))
-        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-        if (imm != null) {
-            for (ime in imm.inputMethodList) {
-                if (!ime.packageName.isNullOrBlank()) {
-                    exempt.add(ime.packageName)
-                }
-            }
-        }
-        return exempt.toSet()
     }
 
     companion object {

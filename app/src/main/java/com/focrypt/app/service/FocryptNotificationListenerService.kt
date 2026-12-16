@@ -11,11 +11,13 @@ import java.time.ZonedDateTime
 class FocryptNotificationListenerService : NotificationListenerService() {
 
     private var exemptPackages: Set<String> = DEFAULT_EXEMPT_PACKAGES
+    private var essentialPackages: Set<String> = emptySet()
 
     override fun onListenerConnected() {
         super.onListenerConnected()
         activeInstance = this
-        exemptPackages = buildExemptPackages()
+        exemptPackages = InstalledAppsRepository.getSystemExemptPackages(this)
+        essentialPackages = InstalledAppsRepository.getEssentialUtilityPackages(this)
         sweepActiveNotifications()
     }
 
@@ -74,15 +76,10 @@ class FocryptNotificationListenerService : NotificationListenerService() {
             now = now,
             systemExemptPackages = exemptPackages,
             usageByPackage = usage,
+            essentialPackages = essentialPackages,
+            isLaunchablePackage = { InstalledAppsRepository.hasLauncherActivity(this, it) },
         )
         return decision is BlockDecision.Blocked && decision.source != BlockSource.TAMPER_PROTECTION
-    }
-
-    private fun buildExemptPackages(): Set<String> {
-        val exempt = LinkedHashSet<String>(DEFAULT_EXEMPT_PACKAGES)
-        exempt.addAll(InstalledAppsRepository.getDefaultLauncherPackages(this))
-        exempt.addAll(InstalledAppsRepository.getDialerAndEmergencyPackages(this))
-        return exempt.toSet()
     }
 
     companion object {

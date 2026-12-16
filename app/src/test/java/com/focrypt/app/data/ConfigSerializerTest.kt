@@ -343,4 +343,61 @@ class ConfigSerializerTest {
         assertEquals(original, restored)
         assertEquals(BlockMode.ALLOWLIST, restored.quickLock?.blockMode)
     }
+
+    @Test
+    fun allowEssentialAppsRoundTripsAndDefaultsToTrueForLegacyJson() {
+        val schedule = BlockSchedule(
+            id = "s-allow",
+            name = "Focus",
+            enabled = true,
+            daysOfWeek = setOf(DayOfWeek.MONDAY),
+            startMinuteOfDay = 9 * 60,
+            endMinuteOfDay = 12 * 60,
+            blockedPackages = setOf("org.telegram.messenger"),
+            blockMode = BlockMode.ALLOWLIST,
+            allowEssentialApps = false,
+        )
+        val config = BlockerConfig(
+            schedules = listOf(schedule),
+            quickLock = QuickLockSession(
+                blockedPackages = setOf("org.telegram.messenger"),
+                blockMode = BlockMode.ALLOWLIST,
+                allowEssentialApps = false,
+                endsAtEpochMs = 1_700_003_600_000L,
+            ),
+        )
+        val restored = ConfigSerializer.deserialize(ConfigSerializer.serialize(config))
+        assertEquals(false, restored.schedules.single().allowEssentialApps)
+        assertEquals(false, restored.quickLock?.allowEssentialApps)
+
+        val backupParsed = ConfigSerializer.deserializeBackup(ConfigSerializer.serializeBackup(config))
+        assertTrue(backupParsed is BackupParseResult.Success)
+        assertEquals(false, (backupParsed as BackupParseResult.Success).schedules.single().allowEssentialApps)
+
+        val legacyWithoutFlag = """
+            {
+              "schemaVersion": 4,
+              "schedules": [
+                {
+                  "id": "legacy-allow",
+                  "name": "Legacy Allowlist",
+                  "enabled": true,
+                  "daysOfWeek": ["MONDAY"],
+                  "startMinuteOfDay": 540,
+                  "endMinuteOfDay": 720,
+                  "blockedPackages": ["org.telegram.messenger"],
+                  "blockMode": "ALLOWLIST"
+                }
+              ],
+              "quickLock": {
+                "blockedPackages": ["org.telegram.messenger"],
+                "blockMode": "ALLOWLIST",
+                "endsAtEpochMs": 1700003600000
+              }
+            }
+        """.trimIndent()
+        val legacyRestored = ConfigSerializer.deserialize(legacyWithoutFlag)
+        assertEquals(true, legacyRestored.schedules.single().allowEssentialApps)
+        assertEquals(true, legacyRestored.quickLock?.allowEssentialApps)
+    }
 }
