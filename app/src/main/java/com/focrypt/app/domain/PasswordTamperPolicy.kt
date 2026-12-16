@@ -23,11 +23,13 @@ class PasswordTamperPolicy(
         config: BlockerConfig,
         activeSchedules: List<BlockSchedule>,
         nowEpochMs: Long,
+        hasExceededUsageLimit: Boolean,
     ): BlockDecision.Blocked? {
         val tamper = config.tamperConfig
         val permanentLock = tamper.isLocked()
         val hasActiveBlockingSession = activeSchedules.any { it.hasBlockingEffect } ||
-            (config.quickLock?.isActive(nowEpochMs) == true)
+            (config.quickLock?.isActive(nowEpochMs) == true) ||
+            hasExceededUsageLimit
         val activeOnlyGuard = !permanentLock && tamper.guardDuringActiveLock && hasActiveBlockingSession
         if (!permanentLock && !activeOnlyGuard) {
             return null
@@ -44,6 +46,7 @@ class PasswordTamperPolicy(
                 blockAppStores = false,
             )
         }
+        val blockAppStoresNow = effectiveTamper.blockAppStores && hasActiveBlockingSession
 
         val pkg = context.packageName ?: return null
         if (pkg == SETTINGS_INTELLIGENCE_PACKAGE) {
@@ -66,8 +69,8 @@ class PasswordTamperPolicy(
 
         val reason = when (pkg) {
             in DUAL_MESSENGER_PACKAGES -> if (permanentLock) TamperBlockReason.SYSTEM_BYPASS_SETTINGS else null
-            in APP_STORE_PACKAGES -> if (effectiveTamper.blockAppStores) TamperBlockReason.APP_STORES else null
-            in INSTALLER_PACKAGES -> evaluateInstaller(clsLower, combinedText, effectiveTamper)
+            in APP_STORE_PACKAGES -> if (blockAppStoresNow) TamperBlockReason.APP_STORES else null
+            in INSTALLER_PACKAGES -> evaluateInstaller(clsLower, combinedText, blockAppStoresNow)
             SETTINGS_PACKAGE -> evaluateSettings(
                 clsLower = clsLower,
                 titleLower = titleLower,
@@ -90,7 +93,7 @@ class PasswordTamperPolicy(
     private fun evaluateInstaller(
         clsLower: String,
         combinedText: String,
-        tamper: TamperConfig,
+        blockAppStoresNow: Boolean,
     ): TamperBlockReason? {
         val mentionsSelf = selfAppLower in combinedText || selfPkgLower in combinedText
         val isUninstall = "uninstall" in clsLower ||
@@ -100,7 +103,7 @@ class PasswordTamperPolicy(
         if (mentionsSelf && isUninstall) {
             return TamperBlockReason.UNINSTALL_SELF
         }
-        if (tamper.blockAppStores && !isUninstall) {
+        if (blockAppStoresNow && !isUninstall) {
             val isInstall = "install" in clsLower || "install" in combinedText
             if (isInstall) {
                 return TamperBlockReason.APP_STORES

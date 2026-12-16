@@ -70,14 +70,7 @@ class AppBlockerAccessibilityService : AccessibilityService() {
         val app = application as FocryptApp
         val config = app.configRepository.getConfig()
         app.configRepository.addListener(configChangeListener)
-        DevicePolicyController.syncDeviceOwnerRestrictions(this, config.tamperConfig)
-        DndController.sync(
-            context = this,
-            config = config,
-            scheduleEvaluator = app.scheduleEvaluator,
-            breakEvaluator = app.breakEvaluator,
-        )
-        FocryptNotificationListenerService.syncNow()
+        app.syncRuntimeEnforcement(config)
         scheduleBoundaryTracking(config)
         ServiceWatchdog.cancelNotification(this)
     }

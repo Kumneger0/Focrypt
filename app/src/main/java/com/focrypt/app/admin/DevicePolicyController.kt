@@ -63,6 +63,7 @@ object DevicePolicyController {
     fun syncDeviceOwnerRestrictions(
         context: Context,
         tamperConfig: TamperConfig,
+        hasActiveBlockingSession: Boolean = false,
     ) {
         val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
             ?: return
@@ -84,6 +85,12 @@ object DevicePolicyController {
                 admin,
                 UserManager.DISALLOW_CONFIG_DATE_TIME,
                 locked && tamperConfig.blockDateAndTime,
+            )
+            setRestriction(
+                dpm,
+                admin,
+                UserManager.DISALLOW_INSTALL_APPS,
+                locked && tamperConfig.blockAppStores && hasActiveBlockingSession,
             )
         } catch (_: Exception) {
             // Keep app resilient if OEM firmware rejects an optional user restriction.
@@ -188,6 +195,7 @@ object DevicePolicyController {
             dpm.clearUserRestriction(admin, UserManager.DISALLOW_SAFE_BOOT)
             dpm.clearUserRestriction(admin, UserManager.DISALLOW_DEBUGGING_FEATURES)
             dpm.clearUserRestriction(admin, UserManager.DISALLOW_CONFIG_DATE_TIME)
+            dpm.clearUserRestriction(admin, UserManager.DISALLOW_INSTALL_APPS)
             @Suppress("DEPRECATION")
             dpm.clearDeviceOwnerApp(context.packageName)
             true

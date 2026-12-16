@@ -76,8 +76,18 @@ class BlockingDecisionEngine(
 
         val active = scheduleEvaluator.activeSchedules(config.schedules, now)
         val nowEpochMs = now.toInstant().toEpochMilli()
+        val hasExceededUsageLimit = config.usageLimits.any { rule ->
+            rule.enabled && rule.hasLimitConfigured &&
+                usageLimitEvaluator.evaluateRule(rule, usageByPackage).isLimitReached
+        }
 
-        tamperPolicy.evaluateTamperBlock(context, config, active, nowEpochMs)?.let { return it }
+        tamperPolicy.evaluateTamperBlock(
+            context = context,
+            config = config,
+            activeSchedules = active,
+            nowEpochMs = nowEpochMs,
+            hasExceededUsageLimit = hasExceededUsageLimit,
+        )?.let { return it }
 
         val quickLock = config.quickLock
         if (quickLock != null && quickLock.isActive(nowEpochMs)) {

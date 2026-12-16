@@ -30,6 +30,7 @@ interface TamperPolicy {
         config: BlockerConfig,
         activeSchedules: List<BlockSchedule>,
         nowEpochMs: Long,
+        hasExceededUsageLimit: Boolean = false,
     ): BlockDecision.Blocked? = null
 
     fun canModifyConfiguration(

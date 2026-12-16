@@ -65,7 +65,20 @@ class FocryptApp : Application() {
         } else {
             emptyMap()
         }
-        DevicePolicyController.syncDeviceOwnerRestrictions(this, config.tamperConfig)
+        val nowMs = now.toInstant().toEpochMilli()
+        val hasActiveSchedule = scheduleEvaluator.activeSchedules(config.schedules, now)
+            .any { it.hasBlockingEffect }
+        val hasActiveQuickLock = config.quickLock?.isActive(nowMs) == true
+        val hasExceededUsageLimit = config.usageLimits.any { rule ->
+            rule.enabled && rule.hasLimitConfigured &&
+                usageLimitEvaluator.evaluateRule(rule, usage).isLimitReached
+        }
+        val hasActiveBlockingSession = hasActiveSchedule || hasActiveQuickLock || hasExceededUsageLimit
+        DevicePolicyController.syncDeviceOwnerRestrictions(
+            context = this,
+            tamperConfig = config.tamperConfig,
+            hasActiveBlockingSession = hasActiveBlockingSession,
+        )
         DevicePolicyController.syncDeviceOwnerAppSuspensions(
             context = this,
             config = config,

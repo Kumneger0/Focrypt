@@ -92,16 +92,12 @@ class TamperSetupDialog : DialogFragment() {
                 else -> {
                     setupPasscodeError.visibility = View.GONE
                     val app = requireActivity().application as FocryptApp
-                    val updated = app.configRepository.enableTamperProtection(
+                    app.configRepository.enableTamperProtection(
                         passcode = passcode,
                         blockDev = checkBlockDevOptions.isChecked,
                         blockDateTime = checkBlockDateTime.isChecked,
                         blockLanguage = checkBlockLanguage.isChecked,
                         blockAppStores = checkBlockAppStores.isChecked,
-                    )
-                    DevicePolicyController.syncDeviceOwnerRestrictions(
-                        requireContext(),
-                        updated.tamperConfig,
                     )
                     dismiss()
                 }

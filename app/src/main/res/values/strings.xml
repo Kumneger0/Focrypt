@@ -206,7 +206,7 @@
     <string name="tamper_block_date_time">Date &amp; time settings are locked while Tamper Protection is active.</string>
     <string name="tamper_block_language">Language settings are locked while Tamper Protection is active.</string>
     <string name="tamper_block_system_bypass">Dual Messenger, Secure Folder, Multi-User, and Reset settings are locked by Tamper Protection.</string>
-    <string name="tamper_block_app_stores">App stores and APK installs are locked while Tamper Protection is active.</string>
+    <string name="tamper_block_app_stores">App stores and APK installs are blocked while a focus lock is active.</string>
     <string name="tamper_block_generic">This system screen is locked by Tamper Protection.</string>
     <string name="btn_go_home">Go to Home Screen</string>
     <string name="btn_open_focrypt">Open Focrypt</string>
@@ -235,7 +235,7 @@
     <string name="tamper_opt_dev_options">Block Developer options &amp; USB debugging</string>
     <string name="tamper_opt_date_time">Block Date &amp; time settings</string>
     <string name="tamper_opt_language">Block Language settings</string>
-    <string name="tamper_opt_app_stores">Block Play Store, Galaxy Store &amp; APK installs</string>
+    <string name="tamper_opt_app_stores">Block Play Store, Galaxy Store &amp; APK installs during active locks</string>
     <string name="tamper_err_short">Passcode must be at least 4 characters.</string>
     <string name="tamper_err_mismatch">Passcodes do not match.</string>
     <string name="tamper_err_usb_debugging_on">Turn off USB Debugging first, or uncheck "Block Developer options &amp; USB debugging".</string>

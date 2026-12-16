@@ -439,13 +439,78 @@ class PasswordTamperPolicyTest {
             ),
         )
 
-        // Blocked when blockAppStores = true
+        // Allowed outside active locks even when blockAppStores = true
+        assertNull(
+            policy.evaluateTamperBlock(
+                ForegroundContext(packageName = "com.android.vending"),
+                storesLocked,
+                emptyList(),
+                nowMs,
+            ),
+        )
+        assertNull(
+            policy.evaluateTamperBlock(
+                ForegroundContext(packageName = "com.sec.android.app.samsungapps"),
+                storesLocked,
+                emptyList(),
+                nowMs,
+            ),
+        )
+        assertNull(
+            policy.evaluateTamperBlock(
+                ForegroundContext(
+                    packageName = "com.google.android.packageinstaller",
+                    className = "com.android.packageinstaller.InstallStart",
+                    visibleTexts = listOf("Do you want to install this app?", "Install"),
+                ),
+                storesLocked,
+                emptyList(),
+                nowMs,
+            ),
+        )
+
+        // Self-uninstall is still blocked 24/7 even outside active locks
+        assertEquals(
+            TamperBlockReason.UNINSTALL_SELF,
+            policy.evaluateTamperBlock(
+                ForegroundContext(
+                    packageName = "com.google.android.packageinstaller",
+                    className = "com.android.packageinstaller.UninstallerActivity",
+                    visibleTexts = listOf("Focrypt", "Do you want to uninstall this app?"),
+                ),
+                storesLocked,
+                emptyList(),
+                nowMs,
+            )?.tamperReason,
+        )
+
+        val activeSchedule = BlockSchedule(
+            id = "s-app-stores",
+            name = "Focus",
+            enabled = true,
+            daysOfWeek = setOf(DayOfWeek.MONDAY),
+            startMinuteOfDay = 9 * 60,
+            endMinuteOfDay = 17 * 60,
+            blockedPackages = setOf("com.example.ig"),
+        )
+
+        // Allowed during active schedule when blockAppStores = false
+        assertNull(
+            policy.evaluateTamperBlock(
+                ForegroundContext(packageName = "com.android.vending"),
+                standard,
+                listOf(activeSchedule),
+                nowMs,
+            ),
+        )
+
+        // Blocked when blockAppStores = true AND an active schedule is running
         assertEquals(
             TamperBlockReason.APP_STORES,
             policy.evaluateTamperBlock(
                 ForegroundContext(packageName = "com.android.vending"),
                 storesLocked,
-                emptyList(),
+                listOf(activeSchedule),
                 nowMs,
             )?.tamperReason,
         )
@@ -454,7 +519,7 @@ class PasswordTamperPolicyTest {
             policy.evaluateTamperBlock(
                 ForegroundContext(packageName = "com.sec.android.app.samsungapps"),
                 storesLocked,
-                emptyList(),
+                listOf(activeSchedule),
                 nowMs,
             )?.tamperReason,
         )
@@ -467,8 +532,37 @@ class PasswordTamperPolicyTest {
                     visibleTexts = listOf("Do you want to install this app?", "Install"),
                 ),
                 storesLocked,
+                listOf(activeSchedule),
+                nowMs,
+            )?.tamperReason,
+        )
+
+        // Blocked when blockAppStores = true AND Quick Focus Lock is active
+        val quickLocked = storesLocked.copy(
+            quickLock = QuickLockSession(
+                blockedPackages = setOf("com.example.ig"),
+                endsAtEpochMs = nowMs + 60_000L,
+            ),
+        )
+        assertEquals(
+            TamperBlockReason.APP_STORES,
+            policy.evaluateTamperBlock(
+                ForegroundContext(packageName = "com.android.vending"),
+                quickLocked,
                 emptyList(),
                 nowMs,
+            )?.tamperReason,
+        )
+
+        // Blocked when blockAppStores = true AND a daily usage limit is exceeded
+        assertEquals(
+            TamperBlockReason.APP_STORES,
+            policy.evaluateTamperBlock(
+                ForegroundContext(packageName = "com.android.vending"),
+                storesLocked,
+                emptyList(),
+                nowMs,
+                hasExceededUsageLimit = true,
             )?.tamperReason,
         )
     }

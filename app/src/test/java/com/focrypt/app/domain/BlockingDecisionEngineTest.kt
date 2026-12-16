@@ -401,4 +401,60 @@ class BlockingDecisionEngineTest {
         assertEquals(BlockSource.USAGE_LIMIT, (blocked as BlockDecision.Blocked).source)
         assertEquals(listOf("yt-cap"), blocked.exceededUsageRules.map { it.id })
     }
+
+    @Test
+    fun appStoresBlockedOnlyDuringActiveScheduleOrExceededUsageLimit() {
+        val engine = BlockingDecisionEngine(
+            selfPackageName = selfPkg,
+            tamperPolicy = PasswordTamperPolicy(selfPackageName = selfPkg, selfAppName = "Focrypt"),
+        )
+        val hashed = PasscodeHasher.hash("1234")
+        val tamper = TamperConfig(
+            enabled = true,
+            passcodeHash = hashed.hashBase64,
+            passcodeSalt = hashed.saltBase64,
+            blockAppStores = true,
+        )
+        val playStore = ForegroundContext(packageName = "com.android.vending")
+
+        // No active schedule or exceeded limit -> Play Store is allowed
+        val freeTimeConfig = BlockerConfig(tamperConfig = tamper)
+        assertEquals(
+            BlockDecision.Allowed(AllowReason.NO_ACTIVE_SCHEDULE),
+            engine.evaluate(playStore, freeTimeConfig, now),
+        )
+
+        // Active schedule -> Play Store is blocked by Tamper Protection
+        val activeConfig = BlockerConfig(
+            schedules = listOf(morningSchedule),
+            tamperConfig = tamper,
+        )
+        val duringSchedule = engine.evaluate(playStore, activeConfig, now)
+        assertTrue(duringSchedule is BlockDecision.Blocked)
+        assertEquals(BlockSource.TAMPER_PROTECTION, (duringSchedule as BlockDecision.Blocked).source)
+        assertEquals(TamperBlockReason.APP_STORES, duringSchedule.tamperReason)
+
+        // Exceeded daily usage limit -> Play Store is blocked by Tamper Protection
+        val limitConfig = BlockerConfig(
+            usageLimits = listOf(
+                UsageLimitRule(
+                    id = "yt-cap",
+                    name = "YouTube Cap",
+                    enabled = true,
+                    targetPackages = setOf("com.example.youtube"),
+                    dailyTimeLimitMinutes = 20,
+                ),
+            ),
+            tamperConfig = tamper,
+        )
+        val duringUsageLimit = engine.evaluate(
+            context = playStore,
+            config = limitConfig,
+            now = now,
+            usageByPackage = mapOf("com.example.youtube" to PackageUsageToday(foregroundMs = 20 * 60_000L, launchCount = 1)),
+        )
+        assertTrue(duringUsageLimit is BlockDecision.Blocked)
+        assertEquals(BlockSource.TAMPER_PROTECTION, (duringUsageLimit as BlockDecision.Blocked).source)
+        assertEquals(TamperBlockReason.APP_STORES, duringUsageLimit.tamperReason)
+    }
 }
