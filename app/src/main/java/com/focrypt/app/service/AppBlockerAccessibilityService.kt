@@ -659,8 +659,8 @@ class AppBlockerAccessibilityService : AccessibilityService() {
         private const val MAX_IN_PROCESS_BOUNDARY_DELAY_MS = 24L * 60L * 60L * 1000L
         private const val CONTENT_SCAN_THROTTLE_MS = 150L
         private const val WINDOWS_SCAN_THROTTLE_MS = 150L
-        private const val MAX_NODES_VISITED = 40
-        private const val MAX_COLLECTED_TEXTS = 25
+        private const val MAX_NODES_VISITED = 120
+        private const val MAX_COLLECTED_TEXTS = 45
         private const val MAX_TEXT_LENGTH = 80
 
         private val GUARDED_TAMPER_PACKAGES: Set<String> = buildSet {

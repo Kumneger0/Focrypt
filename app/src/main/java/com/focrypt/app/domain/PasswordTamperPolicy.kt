@@ -188,12 +188,27 @@ class PasswordTamperPolicy(
 
         val mentionsSelf = selfAppLower in combinedText || selfPkgLower in combinedText
         if (!isHomepage && mentionsSelf) {
+            val onSpecialAccessSelfDetail =
+                "permit usage access" in combinedText ||
+                    "permit access to app usage data" in combinedText ||
+                    "allow usage tracking" in combinedText ||
+                    "usage access allows an app to track" in combinedText ||
+                    "app usage data allows an app to track" in combinedText ||
+                    "allow notification access" in combinedText ||
+                    "$selfAppLower notification filter" in combinedText ||
+                    ("notification read, reply" in combinedText && "real-time" in combinedText) ||
+                    "allow do not disturb" in combinedText ||
+                    "turn do not disturb on or off" in combinedText ||
+                    "allow setting alarms and reminders" in combinedText ||
+                    "allow display over other apps" in combinedText ||
+                    "allow background usage" in combinedText
             if ("installedappdetails" in clsLower ||
                 "force stop" in combinedText ||
                 "app info" in combinedText ||
                 "clear data" in combinedText ||
                 "clear cache" in combinedText ||
                 "restricted settings" in combinedText ||
+                onSpecialAccessSelfDetail ||
                 ("uninstall" in combinedText && "accessibility" !in combinedText)
             ) {
                 return TamperBlockReason.APP_INFO_SELF
@@ -207,6 +222,32 @@ class PasswordTamperPolicy(
                 "stop $selfAppLower" in combinedText
             if (onSelfDetailPage) {
                 return TamperBlockReason.ACCESSIBILITY_SETTINGS
+            }
+        }
+
+        if (!isHomepage) {
+            val isResetAppPreferencesDialog = "reset app preferences?" in combinedText ||
+                ("reset app preferences" in combinedText && (
+                    "reset apps" in combinedText ||
+                        "reset all preferences" in combinedText ||
+                        "permission restrictions" in combinedText ||
+                        "disabled apps" in combinedText ||
+                        "background data" in combinedText
+                    ))
+            val isResetOptionsScreen = "resetdashboard" in clsLower ||
+                "reset options" in titleLower ||
+                textsLower.take(2).any { it == "reset options" } ||
+                "reset accessibility settings" in combinedText ||
+                ("reset app preferences" in combinedText && (
+                    "reset wi-fi" in combinedText ||
+                        "reset mobile" in combinedText ||
+                        "reset bluetooth" in combinedText ||
+                        "erase all data" in combinedText ||
+                        "factory data reset" in combinedText ||
+                        "reset all settings" in combinedText
+                    ))
+            if (isResetAppPreferencesDialog || isResetOptionsScreen) {
+                return TamperBlockReason.SYSTEM_BYPASS_SETTINGS
             }
         }
 

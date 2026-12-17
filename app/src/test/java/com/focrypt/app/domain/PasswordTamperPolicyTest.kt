@@ -643,4 +643,253 @@ class PasswordTamperPolicyTest {
         // Guard disabled -> allows everything
         assertNull(policy.evaluateTamperBlock(appInfoCtx, guardOffConfig, listOf(activeSchedule), nowMs))
     }
+
+    @Test
+    fun blocksResetAppPreferencesAndResetOptionsWithoutFalsePositives() {
+        val locked = lockedConfig()
+        val activeSchedule = BlockSchedule(
+            id = "s-reset",
+            name = "Work",
+            enabled = true,
+            daysOfWeek = setOf(DayOfWeek.MONDAY),
+            startMinuteOfDay = 9 * 60,
+            endMinuteOfDay = 17 * 60,
+            blockedPackages = setOf("com.example.ig"),
+        )
+        val activeGuardConfig = BlockerConfig(
+            schedules = listOf(activeSchedule),
+            tamperConfig = TamperConfig(enabled = false, guardDuringActiveLock = true),
+        )
+
+        val aospResetDialog = ForegroundContext(
+            packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+            className = "androidx.appcompat.app.AlertDialog",
+            visibleTexts = listOf(
+                "Reset app preferences?",
+                "This will reset all preferences for: Disabled apps, Disabled app notifications, Default applications, Background data restrictions, Any permission restrictions",
+                "Cancel",
+                "Reset apps",
+            ),
+        )
+        val samsungResetDialog = ForegroundContext(
+            packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+            className = "androidx.appcompat.app.AlertDialog",
+            visibleTexts = listOf(
+                "Reset app preferences",
+                "Reset all preferences for: Disabled apps, Any permission restrictions",
+                "Cancel",
+                "Reset",
+            ),
+        )
+        val resetOptionsScreen = ForegroundContext(
+            packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+            className = "com.android.settings.Settings\$ResetDashboardActivity",
+            windowTitle = "Reset options",
+            visibleTexts = listOf("Reset options", "Reset app preferences", "Reset Wi-Fi, mobile & Bluetooth"),
+        )
+        val samsungResetAccessibility = ForegroundContext(
+            packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+            className = "com.android.settings.SubSettings",
+            windowTitle = "Reset accessibility settings",
+            visibleTexts = listOf("Reset accessibility settings", "Reset settings"),
+        )
+
+        // Blocked under permanent Tamper Protection
+        assertEquals(
+            TamperBlockReason.SYSTEM_BYPASS_SETTINGS,
+            policy.evaluateTamperBlock(aospResetDialog, locked, emptyList(), nowMs)?.tamperReason,
+        )
+        assertEquals(
+            TamperBlockReason.SYSTEM_BYPASS_SETTINGS,
+            policy.evaluateTamperBlock(samsungResetDialog, locked, emptyList(), nowMs)?.tamperReason,
+        )
+        assertEquals(
+            TamperBlockReason.SYSTEM_BYPASS_SETTINGS,
+            policy.evaluateTamperBlock(resetOptionsScreen, locked, emptyList(), nowMs)?.tamperReason,
+        )
+        assertEquals(
+            TamperBlockReason.SYSTEM_BYPASS_SETTINGS,
+            policy.evaluateTamperBlock(samsungResetAccessibility, locked, emptyList(), nowMs)?.tamperReason,
+        )
+
+        // Blocked under active-only guard during an active focus lock, allowed when no lock is active
+        assertEquals(
+            TamperBlockReason.SYSTEM_BYPASS_SETTINGS,
+            policy.evaluateTamperBlock(aospResetDialog, activeGuardConfig, listOf(activeSchedule), nowMs)?.tamperReason,
+        )
+        assertNull(policy.evaluateTamperBlock(aospResetDialog, activeGuardConfig, emptyList(), nowMs))
+
+        // No false positives on Apps overflow menu or System menu
+        assertNull(
+            policy.evaluateTamperBlock(
+                ForegroundContext(
+                    packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+                    className = "android.widget.PopupWindow",
+                    visibleTexts = listOf("Show system", "Reset app preferences"),
+                ),
+                locked,
+                emptyList(),
+                nowMs,
+            ),
+        )
+        assertNull(
+            policy.evaluateTamperBlock(
+                ForegroundContext(
+                    packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+                    className = "com.android.settings.SubSettings",
+                    windowTitle = "System",
+                    visibleTexts = listOf("System", "Languages", "Gestures", "Date & time", "Backup", "Reset options"),
+                ),
+                locked,
+                emptyList(),
+                nowMs,
+            ),
+        )
+    }
+
+    @Test
+    fun blocksFocryptSpecialAppAccessPagesWithoutBlockingListsOrOtherApps() {
+        val locked = lockedConfig()
+        val activeSchedule = BlockSchedule(
+            id = "s-special",
+            name = "Work",
+            enabled = true,
+            daysOfWeek = setOf(DayOfWeek.MONDAY),
+            startMinuteOfDay = 9 * 60,
+            endMinuteOfDay = 17 * 60,
+            blockedPackages = setOf("com.example.ig"),
+        )
+        val activeGuardConfig = BlockerConfig(
+            schedules = listOf(activeSchedule),
+            tamperConfig = TamperConfig(enabled = false, guardDuringActiveLock = true),
+        )
+
+        val selfSpecialAccessPages = listOf(
+            ForegroundContext(
+                packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+                className = "com.android.settings.SubSettings",
+                windowTitle = "Usage access",
+                visibleTexts = listOf("Usage access", "Focrypt", "Permit usage access"),
+            ),
+            ForegroundContext(
+                packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+                className = "com.android.settings.SubSettings",
+                windowTitle = "App usage data",
+                visibleTexts = listOf(
+                    "App usage data",
+                    "Focrypt",
+                    "0.1.0",
+                    "App usage data allows an app to track what other apps you’re using and how often",
+                ),
+            ),
+            ForegroundContext(
+                packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+                className = "com.android.settings.SubSettings",
+                windowTitle = "Notification read, reply & control",
+                visibleTexts = listOf(
+                    "Notification read, reply & control",
+                    "Focrypt",
+                    "Focrypt Notification Filter",
+                    "Real-time",
+                    "See all apps",
+                ),
+            ),
+            ForegroundContext(
+                packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+                className = "com.android.settings.SubSettings",
+                windowTitle = "Usage data access",
+                visibleTexts = listOf("Usage data access", "Focrypt", "Allow usage tracking"),
+            ),
+            ForegroundContext(
+                packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+                className = "com.android.settings.SubSettings",
+                windowTitle = "Notification access",
+                visibleTexts = listOf("Device & app notifications", "Focrypt", "Allow notification access"),
+            ),
+            ForegroundContext(
+                packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+                className = "com.android.settings.SubSettings",
+                windowTitle = "Do Not Disturb access",
+                visibleTexts = listOf("Do Not Disturb access", "Focrypt", "Allow Do Not Disturb"),
+            ),
+            ForegroundContext(
+                packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+                className = "com.android.settings.SubSettings",
+                windowTitle = "Alarms & reminders",
+                visibleTexts = listOf("Alarms & reminders", "Focrypt", "Allow setting alarms and reminders"),
+            ),
+            ForegroundContext(
+                packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+                className = "com.android.settings.SubSettings",
+                windowTitle = "Display over other apps",
+                visibleTexts = listOf("Display over other apps", "Focrypt", "Allow display over other apps"),
+            ),
+            ForegroundContext(
+                packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+                className = "com.android.settings.SubSettings",
+                windowTitle = "App battery usage",
+                visibleTexts = listOf("App battery usage", "Focrypt", "Allow background usage"),
+            ),
+        )
+
+        for (ctx in selfSpecialAccessPages) {
+            assertEquals(
+                TamperBlockReason.APP_INFO_SELF,
+                policy.evaluateTamperBlock(ctx, locked, emptyList(), nowMs)?.tamperReason,
+            )
+            assertEquals(
+                TamperBlockReason.APP_INFO_SELF,
+                policy.evaluateTamperBlock(ctx, activeGuardConfig, listOf(activeSchedule), nowMs)?.tamperReason,
+            )
+        }
+
+        // General Usage access and Notification access lists mentioning Focrypt remain accessible
+        assertNull(
+            policy.evaluateTamperBlock(
+                ForegroundContext(
+                    packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+                    className = "com.android.settings.SubSettings",
+                    windowTitle = "Usage access",
+                    visibleTexts = listOf("Usage access", "Digital Wellbeing", "Allowed", "Focrypt", "Allowed"),
+                ),
+                locked,
+                emptyList(),
+                nowMs,
+            ),
+        )
+        assertNull(
+            policy.evaluateTamperBlock(
+                ForegroundContext(
+                    packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+                    className = "com.android.settings.Settings\$NotificationAccessSettingsActivity",
+                    windowTitle = "Notification read, reply & control",
+                    visibleTexts = listOf(
+                        "Notification read, reply & control",
+                        "Allowed",
+                        "Focrypt",
+                        "Android System Intelligence",
+                        "Not allowed",
+                    ),
+                ),
+                locked,
+                emptyList(),
+                nowMs,
+            ),
+        )
+
+        // Another app's Usage access detail page remains accessible
+        assertNull(
+            policy.evaluateTamperBlock(
+                ForegroundContext(
+                    packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+                    className = "com.android.settings.SubSettings",
+                    windowTitle = "Usage access",
+                    visibleTexts = listOf("Usage access", "Digital Wellbeing", "Permit usage access"),
+                ),
+                locked,
+                emptyList(),
+                nowMs,
+            ),
+        )
+    }
 }
