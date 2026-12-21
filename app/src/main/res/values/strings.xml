@@ -259,4 +259,27 @@
     <string name="tamper_verify_lockout_format">Too many wrong attempts. Try again in %1$s.</string>
     <string name="btn_continue">Continue</string>
     <string name="btn_disable_protection">Disable Protection</string>
+
+    <string name="picker_save_group">+ Save group</string>
+    <string name="picker_save_group_title">Save App Group</string>
+    <string name="picker_group_name_hint">Group name (e.g. Social Media)</string>
+    <string name="picker_group_saved_format">Saved group \"%1$s\"</string>
+    <string name="picker_group_applied_format">Added %1$d apps from %2$s</string>
+    <string name="picker_group_removed_format">Removed %1$d apps from %2$s</string>
+    <string name="picker_group_none_installed">None of the apps in this group are currently installed.</string>
+    <string name="picker_group_action_edit">Edit group</string>
+    <string name="picker_group_action_delete">Delete group</string>
+    <string name="picker_group_deleted_format">Deleted group \"%1$s\"</string>
+
+    <string name="settings_app_groups_title">App Groups</string>
+    <string name="settings_app_groups_subtitle">Save reusable app lists to populate schedules, Quick Lock, or usage limits in one tap.</string>
+    <string name="settings_app_groups_empty">No app groups yet. Tap + New Group here or + Save group inside the App Picker.</string>
+    <string name="btn_new_app_group">+ New Group</string>
+    <string name="app_group_editor_new_title">New App Group</string>
+    <string name="app_group_editor_edit_title">Edit App Group</string>
+    <string name="app_group_apps_label">Apps in this group</string>
+    <string name="app_group_error_name">Enter a group name.</string>
+    <string name="app_group_error_apps">Select at least one app.</string>
+    <string name="app_group_summary_format">%1$d apps · %2$s</string>
+    <string name="app_group_summary_single_format">1 app · %1$s</string>
 </resources>

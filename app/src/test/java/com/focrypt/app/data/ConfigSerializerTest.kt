@@ -1,5 +1,6 @@
 package com.focrypt.app.data
 
+import com.focrypt.app.domain.AppGroup
 import com.focrypt.app.domain.BlockMode
 import com.focrypt.app.domain.BlockSchedule
 import com.focrypt.app.domain.BlockerConfig
@@ -399,5 +400,49 @@ class ConfigSerializerTest {
         val legacyRestored = ConfigSerializer.deserialize(legacyWithoutFlag)
         assertEquals(true, legacyRestored.schedules.single().allowEssentialApps)
         assertEquals(true, legacyRestored.quickLock?.allowEssentialApps)
+    }
+
+    @Test
+    fun roundTripsAppGroupsInConfigAndBackupAndHandlesLegacyBackups() {
+        val social = AppGroup(
+            id = "g-social",
+            name = "Social Media",
+            packages = setOf("com.instagram.android", "com.zhiliaoapp.musically"),
+        )
+        val games = AppGroup(
+            id = "g-games",
+            name = "Games",
+            packages = setOf("com.example.game"),
+        )
+        val messyConfig = BlockerConfig(
+            appGroups = listOf(
+                social.copy(name = "  Social Media  ", packages = setOf("com.instagram.android", "", "com.zhiliaoapp.musically")),
+                games,
+                AppGroup(id = "g-empty-name", name = "   ", packages = setOf("com.example.a")),
+                AppGroup(id = "g-empty-pkgs", name = "Empty", packages = emptySet()),
+                AppGroup(id = "   ", name = "No ID", packages = setOf("com.example.b")),
+            ),
+        ).normalized()
+
+        assertEquals(listOf(social, games), messyConfig.appGroups)
+
+        val restored = ConfigSerializer.deserialize(ConfigSerializer.serialize(messyConfig))
+        assertEquals(listOf(social, games), restored.appGroups)
+
+        val backupJson = ConfigSerializer.serializeBackup(messyConfig)
+        val backupParsed = ConfigSerializer.deserializeBackup(backupJson)
+        assertTrue(backupParsed is BackupParseResult.Success)
+        assertEquals(listOf(social, games), (backupParsed as BackupParseResult.Success).appGroups)
+
+        val legacyBackupWithoutGroups = """
+            {
+              "schemaVersion": 4,
+              "backupFormat": "focrypt-schedules",
+              "schedules": []
+            }
+        """.trimIndent()
+        val legacyParsed = ConfigSerializer.deserializeBackup(legacyBackupWithoutGroups)
+        assertTrue(legacyParsed is BackupParseResult.Success)
+        assertEquals(null, (legacyParsed as BackupParseResult.Success).appGroups)
     }
 }

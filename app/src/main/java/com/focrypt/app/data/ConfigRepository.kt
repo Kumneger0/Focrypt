@@ -2,6 +2,7 @@ package com.focrypt.app.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.focrypt.app.domain.AppGroup
 import com.focrypt.app.domain.BlockMode
 import com.focrypt.app.domain.BlockSchedule
 import com.focrypt.app.domain.BlockerConfig
@@ -92,13 +93,34 @@ class ConfigRepository(context: Context) {
     fun replaceSchedulesAndUsageLimits(
         schedules: List<BlockSchedule>,
         usageLimits: List<UsageLimitRule>,
+        appGroups: List<AppGroup>? = null,
     ): BlockerConfig {
         return updateConfig { current ->
             current.copy(
                 schedules = schedules.toList(),
                 usageLimits = usageLimits.toList(),
+                appGroups = appGroups?.toList() ?: current.appGroups,
                 breakStates = emptyMap(),
             )
+        }
+    }
+
+    fun upsertAppGroup(group: AppGroup): BlockerConfig {
+        return updateConfig { current ->
+            val next = current.appGroups.toMutableList()
+            val index = next.indexOfFirst { it.id == group.id }
+            if (index >= 0) {
+                next[index] = group
+            } else {
+                next.add(group)
+            }
+            current.copy(appGroups = next)
+        }
+    }
+
+    fun deleteAppGroup(groupId: String): BlockerConfig {
+        return updateConfig { current ->
+            current.copy(appGroups = current.appGroups.filterNot { it.id == groupId })
         }
     }
 

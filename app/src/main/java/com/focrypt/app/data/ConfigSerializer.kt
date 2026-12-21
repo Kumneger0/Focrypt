@@ -1,5 +1,6 @@
 package com.focrypt.app.data
 
+import com.focrypt.app.domain.AppGroup
 import com.focrypt.app.domain.BlockMode
 import com.focrypt.app.domain.BlockSchedule
 import com.focrypt.app.domain.BlockerConfig
@@ -16,6 +17,7 @@ sealed class BackupParseResult {
     data class Success(
         val schedules: List<BlockSchedule>,
         val usageLimits: List<UsageLimitRule> = emptyList(),
+        val appGroups: List<AppGroup>? = null,
     ) : BackupParseResult()
     data object Invalid : BackupParseResult()
 }
@@ -40,6 +42,8 @@ object ConfigSerializer {
     private const val KEY_PRE_START_LOCK_MINUTES = "preStartLockMinutes"
     private const val KEY_HIDE_BLOCKED_NOTIFICATIONS = "hideBlockedNotifications"
     private const val KEY_ENABLE_DND_DURING_LOCK = "enableDndDuringLock"
+    private const val KEY_APP_GROUPS = "appGroups"
+    private const val KEY_PACKAGES = "packages"
 
     private const val KEY_TARGET_PACKAGES = "targetPackages"
     private const val KEY_DAILY_TIME_LIMIT_MINUTES = "dailyTimeLimitMinutes"
@@ -124,6 +128,7 @@ object ConfigSerializer {
         root.put(KEY_PRE_START_LOCK_MINUTES, config.preStartLockMinutes)
         root.put(KEY_HIDE_BLOCKED_NOTIFICATIONS, config.hideBlockedNotifications)
         root.put(KEY_ENABLE_DND_DURING_LOCK, config.enableDndDuringLock)
+        root.put(KEY_APP_GROUPS, serializeAppGroups(config.appGroups))
 
         return root.toString()
     }
@@ -138,6 +143,7 @@ object ConfigSerializer {
         root.put(KEY_BACKUP_FORMAT, BACKUP_FORMAT_VALUE)
         root.put(KEY_SCHEDULES, serializeSchedules(config.schedules))
         root.put(KEY_USAGE_LIMITS, serializeUsageLimits(config.usageLimits))
+        root.put(KEY_APP_GROUPS, serializeAppGroups(config.appGroups))
         return root.toString(2)
     }
 
@@ -156,7 +162,12 @@ object ConfigSerializer {
                 return BackupParseResult.Invalid
             }
             val usageLimits = parseUsageLimits(root.optJSONArray(KEY_USAGE_LIMITS))
-            BackupParseResult.Success(schedules.toList(), usageLimits)
+            val appGroups = if (root.has(KEY_APP_GROUPS)) {
+                parseAppGroups(root.optJSONArray(KEY_APP_GROUPS))
+            } else {
+                null
+            }
+            BackupParseResult.Success(schedules.toList(), usageLimits, appGroups)
         } catch (_: Exception) {
             BackupParseResult.Invalid
         }
@@ -189,6 +200,7 @@ object ConfigSerializer {
             ).coerceIn(0, BlockerConfig.MAX_PRE_START_LOCK_MINUTES)
             val hideBlockedNotifications = root.optBoolean(KEY_HIDE_BLOCKED_NOTIFICATIONS, false)
             val enableDndDuringLock = root.optBoolean(KEY_ENABLE_DND_DURING_LOCK, false)
+            val appGroups = parseAppGroups(root.optJSONArray(KEY_APP_GROUPS))
 
             BlockerConfig(
                 schedules = schedules.toList(),
@@ -200,6 +212,7 @@ object ConfigSerializer {
                 usageLimits = usageLimits,
                 hideBlockedNotifications = hideBlockedNotifications,
                 enableDndDuringLock = enableDndDuringLock,
+                appGroups = appGroups,
             )
         } catch (_: Exception) {
             BlockerConfig()
@@ -289,6 +302,45 @@ object ConfigSerializer {
                     targetPackages = targets,
                     dailyTimeLimitMinutes = timeMin,
                     dailyOpenLimit = openLimit,
+                ),
+            )
+        }
+        return result.toList()
+    }
+
+    private fun serializeAppGroups(groups: List<AppGroup>): JSONArray {
+        val array = JSONArray()
+        for (group in groups) {
+            val cleanName = group.name.trim()
+            if (group.id.isBlank() || cleanName.isEmpty()) continue
+            val pkgsArray = JSONArray()
+            for (pkg in group.packages) {
+                if (pkg.isNotBlank()) pkgsArray.put(pkg)
+            }
+            if (pkgsArray.length() == 0) continue
+            val obj = JSONObject()
+            obj.put(KEY_ID, group.id)
+            obj.put(KEY_NAME, cleanName)
+            obj.put(KEY_PACKAGES, pkgsArray)
+            array.put(obj)
+        }
+        return array
+    }
+
+    private fun parseAppGroups(array: JSONArray?): List<AppGroup> {
+        if (array == null) return emptyList()
+        val result = ArrayList<AppGroup>(array.length())
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            val id = obj.optString(KEY_ID, "")
+            val name = obj.optString(KEY_NAME, "").trim()
+            val packages = parseStringSet(obj.optJSONArray(KEY_PACKAGES))
+            if (id.isBlank() || name.isEmpty() || packages.isEmpty()) continue
+            result.add(
+                AppGroup(
+                    id = id,
+                    name = name,
+                    packages = packages,
                 ),
             )
         }

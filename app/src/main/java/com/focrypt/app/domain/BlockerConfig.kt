@@ -10,6 +10,7 @@ data class BlockerConfig(
     val usageLimits: List<UsageLimitRule> = emptyList(),
     val hideBlockedNotifications: Boolean = false,
     val enableDndDuringLock: Boolean = false,
+    val appGroups: List<AppGroup> = emptyList(),
 ) {
     fun normalized(): BlockerConfig = copy(
         schedules = schedules.map { schedule ->
@@ -49,6 +50,17 @@ data class BlockerConfig(
                     .filterTo(LinkedHashSet()) { it.isNotBlank() }
                     .toSet(),
             )
+        },
+        appGroups = appGroups.mapNotNull { group ->
+            val cleanName = group.name.trim()
+            val cleanPackages = group.packages
+                .filterTo(LinkedHashSet()) { it.isNotBlank() }
+                .toSet()
+            if (group.id.isBlank() || cleanName.isEmpty() || cleanPackages.isEmpty()) {
+                null
+            } else {
+                group.copy(name = cleanName, packages = cleanPackages)
+            }
         },
     )
 

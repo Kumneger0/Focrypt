@@ -11,8 +11,11 @@ import android.os.Bundle
 import android.provider.Settings
 import android.view.View
 import android.view.accessibility.AccessibilityManager
+import android.graphics.Typeface
+import android.util.TypedValue
 import android.widget.Button
 import android.widget.ImageButton
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,6 +29,7 @@ import com.focrypt.app.admin.DevicePolicyController
 import com.focrypt.app.admin.SystemSecurityStatusHelper
 import com.focrypt.app.data.BackupParseResult
 import com.focrypt.app.data.ConfigSerializer
+import com.focrypt.app.data.InstalledAppsRepository
 import com.focrypt.app.domain.BlockerConfig
 import com.focrypt.app.domain.ScheduleChangePolicy
 import com.focrypt.app.domain.ScheduleLockState
@@ -69,6 +73,8 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var btnEnableTamper: Button
     private lateinit var btnDisableTamper: Button
     private lateinit var btnClearDeviceOwner: Button
+    private lateinit var appGroupsEmptyText: TextView
+    private lateinit var appGroupsListContainer: LinearLayout
 
     private lateinit var backupStatusText: TextView
 
@@ -262,6 +268,15 @@ class SettingsActivity : AppCompatActivity() {
         btnEnableTamper = findViewById(R.id.btnEnableTamper)
         btnDisableTamper = findViewById(R.id.btnDisableTamper)
         btnClearDeviceOwner = findViewById(R.id.btnClearDeviceOwner)
+        appGroupsEmptyText = findViewById(R.id.appGroupsEmptyText)
+        appGroupsListContainer = findViewById(R.id.appGroupsListContainer)
+
+        findViewById<Button>(R.id.btnAddAppGroup).setOnClickListener {
+            if (supportFragmentManager.findFragmentByTag(AppGroupEditorDialog.TAG) == null) {
+                AppGroupEditorDialog.newInstance()
+                    .show(supportFragmentManager, AppGroupEditorDialog.TAG)
+            }
+        }
 
         backupStatusText = findViewById(R.id.backupStatusText)
 
@@ -593,6 +608,7 @@ class SettingsActivity : AppCompatActivity() {
                         app.configRepository.replaceSchedulesAndUsageLimits(
                             schedules = parsed.schedules,
                             usageLimits = parsed.usageLimits,
+                            appGroups = parsed.appGroups,
                         )
                         showBackupStatus(
                             text = getString(
@@ -693,6 +709,7 @@ class SettingsActivity : AppCompatActivity() {
         isUpdatingDndSwitch = false
 
         renderTamperCard(config)
+        renderAppGroupsCard(config)
 
         isUpdatingWatchdogSwitch = true
         switchWatchdogAlerts.isChecked = config.watchdogAlertsEnabled
@@ -775,6 +792,78 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         btnOpenDevOptions.visibility = if (usbDebugOn && !isLocked) View.VISIBLE else View.GONE
+    }
+
+    private fun renderAppGroupsCard(config: BlockerConfig) {
+        val groups = config.appGroups
+        appGroupsListContainer.removeAllViews()
+        if (groups.isEmpty()) {
+            appGroupsEmptyText.visibility = View.VISIBLE
+            appGroupsListContainer.visibility = View.GONE
+            return
+        }
+        appGroupsEmptyText.visibility = View.GONE
+        appGroupsListContainer.visibility = View.VISIBLE
+
+        val density = resources.displayMetrics.density
+        val padHorizontal = (12 * density).toInt()
+        val padVertical = (10 * density).toInt()
+        val topGap = (8 * density).toInt()
+
+        for ((index, group) in groups.withIndex()) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundResource(R.drawable.bg_btn_secondary)
+                setPadding(padHorizontal, padVertical, padHorizontal, padVertical)
+                isClickable = true
+                isFocusable = true
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply {
+                    if (index > 0) topMargin = topGap
+                }
+                setOnClickListener {
+                    if (supportFragmentManager.findFragmentByTag(AppGroupEditorDialog.TAG) == null) {
+                        AppGroupEditorDialog.newInstance(groupId = group.id)
+                            .show(supportFragmentManager, AppGroupEditorDialog.TAG)
+                    }
+                }
+            }
+
+            val nameView = TextView(this).apply {
+                text = group.name
+                setTextColor(ContextCompat.getColor(this@SettingsActivity, R.color.text_primary))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                typeface = Typeface.DEFAULT_BOLD
+            }
+
+            val labels = group.packages.take(3).map { InstalledAppsRepository.getAppLabel(this, it) }
+            val preview = if (group.packages.size > 3) {
+                "${labels.joinToString(", ")}, +${group.packages.size - 3}"
+            } else {
+                labels.joinToString(", ")
+            }
+            val summaryView = TextView(this).apply {
+                text = if (group.packages.size == 1) {
+                    getString(R.string.app_group_summary_single_format, preview)
+                } else {
+                    getString(R.string.app_group_summary_format, group.packages.size, preview)
+                }
+                setTextColor(ContextCompat.getColor(this@SettingsActivity, R.color.text_secondary))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply {
+                    topMargin = (2 * density).toInt()
+                }
+            }
+
+            row.addView(nameView)
+            row.addView(summaryView)
+            appGroupsListContainer.addView(row)
+        }
     }
 
     companion object {
