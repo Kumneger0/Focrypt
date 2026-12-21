@@ -260,6 +260,41 @@ class BlockingDecisionEngineTest {
             now = now,
         )
         assertEquals(BlockDecision.Allowed(AllowReason.ON_BREAK), allAllowed)
+
+        // Split-screen: focused benign app + unfocused Settings pane showing Focrypt Accessibility / Device Admin
+        val hashed = PasscodeHasher.hash("1234")
+        val tamperEngine = BlockingDecisionEngine(
+            selfPackageName = selfPkg,
+            tamperPolicy = PasswordTamperPolicy(selfPackageName = selfPkg, selfAppName = "Focrypt"),
+        )
+        val tamperConfig = BlockerConfig(
+            tamperConfig = TamperConfig(
+                enabled = true,
+                passcodeHash = hashed.hashBase64,
+                passcodeSalt = hashed.saltBase64,
+            ),
+        )
+        val secondaryTamper = tamperEngine.evaluateVisibleWindows(
+            primaryContext = ForegroundContext(packageName = "com.sec.android.app.calculator"),
+            visiblePackages = listOf("com.sec.android.app.calculator", PasswordTamperPolicy.SETTINGS_PACKAGE),
+            config = tamperConfig,
+            now = now,
+            secondaryContexts = listOf(
+                ForegroundContext(
+                    packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+                    className = "com.android.settings.homepage.SettingsHomepageActivity",
+                    windowTitle = "Settings",
+                    visibleTexts = listOf(
+                        "Focrypt App Blocker",
+                        "On",
+                        "Focrypt App Blocker shortcut",
+                    ),
+                ),
+            ),
+        )
+        assertTrue(secondaryTamper is BlockDecision.Blocked)
+        assertEquals(BlockSource.TAMPER_PROTECTION, (secondaryTamper as BlockDecision.Blocked).source)
+        assertEquals(TamperBlockReason.ACCESSIBILITY_SETTINGS, secondaryTamper.tamperReason)
     }
 
     @Test

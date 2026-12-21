@@ -104,6 +104,7 @@
             android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="singleTop"
+            android:resizeableActivity="false"
             android:taskAffinity="com.focrypt.app.blocker" />
 
         <service

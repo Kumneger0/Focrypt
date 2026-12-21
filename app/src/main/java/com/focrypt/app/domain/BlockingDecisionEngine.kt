@@ -211,6 +211,7 @@ class BlockingDecisionEngine(
         usageByPackage: Map<String, PackageUsageToday> = emptyMap(),
         essentialPackages: Set<String> = emptySet(),
         isLaunchablePackage: ((String) -> Boolean)? = null,
+        secondaryContexts: List<ForegroundContext> = emptyList(),
     ): BlockDecision {
         val primaryDecision = evaluate(
             context = primaryContext,
@@ -227,6 +228,23 @@ class BlockingDecisionEngine(
 
         val seen = HashSet<String>()
         primaryContext.packageName?.takeIf { it.isNotBlank() }?.let { seen.add(it) }
+
+        for (secCtx in secondaryContexts) {
+            val secPkg = secCtx.packageName?.takeIf { it.isNotBlank() } ?: continue
+            seen.add(secPkg)
+            val secondary = evaluate(
+                context = secCtx,
+                config = config,
+                now = now,
+                systemExemptPackages = systemExemptPackages,
+                usageByPackage = usageByPackage,
+                essentialPackages = essentialPackages,
+                isLaunchablePackage = isLaunchablePackage,
+            )
+            if (secondary is BlockDecision.Blocked) {
+                return secondary
+            }
+        }
 
         for (pkg in visiblePackages) {
             if (pkg.isBlank() || !seen.add(pkg)) continue

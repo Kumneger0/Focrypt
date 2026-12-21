@@ -3,6 +3,7 @@ package com.focrypt.app.service
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.content.Intent
+import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -122,7 +123,8 @@ class AppBlockerAccessibilityService : AccessibilityService() {
             hasActiveWebsiteRules(app, config, now)
 
         if (eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
-            val shouldScanContent = (isGuardedPackage && guardActive) || isWebsiteScanTarget
+            val shouldScanContent =
+                ((isGuardedPackage || hasVisibleGuardedWindow()) && guardActive) || isWebsiteScanTarget
             if (!shouldScanContent) {
                 return
             }
@@ -149,7 +151,11 @@ class AppBlockerAccessibilityService : AccessibilityService() {
             if (isGuardedPackage && !rawClass.isNullOrBlank()) {
                 lastSettingsPackage = pkg
                 lastSettingsActivityClass = rawClass
-            } else if (!isGuardedPackage && pkg != packageName && pkg !in TRANSIENT_UI_PACKAGES) {
+            } else if (!isGuardedPackage &&
+                pkg != packageName &&
+                pkg !in TRANSIENT_UI_PACKAGES &&
+                !hasVisibleGuardedWindow()
+            ) {
                 lastSettingsPackage = null
                 lastSettingsActivityClass = null
             }
@@ -172,18 +178,37 @@ class AppBlockerAccessibilityService : AccessibilityService() {
                 currentUrl = currentUrl,
             )
         }
+        val secondaryGuardedContexts = if (guardActive) {
+            buildGuardedContextsForVisibleWindows(excludePackage = if (isGuardedPackage) pkg else null)
+        } else {
+            emptyList()
+        }
 
         val usageByPackage = queryUsageIfNeeded(app, config, now, forceRefresh = eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)
         val decision = if (eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
-            app.decisionEngine.evaluate(
-                context = context,
-                config = config,
-                now = now,
-                systemExemptPackages = systemExemptPackages,
-                usageByPackage = usageByPackage,
-                essentialPackages = essentialPackages,
-                isLaunchablePackage = { InstalledAppsRepository.hasLauncherActivity(this, it) },
-            )
+            if (secondaryGuardedContexts.isNotEmpty()) {
+                app.decisionEngine.evaluateVisibleWindows(
+                    primaryContext = context,
+                    visiblePackages = emptyList(),
+                    config = config,
+                    now = now,
+                    systemExemptPackages = systemExemptPackages,
+                    usageByPackage = usageByPackage,
+                    essentialPackages = essentialPackages,
+                    isLaunchablePackage = { InstalledAppsRepository.hasLauncherActivity(this, it) },
+                    secondaryContexts = secondaryGuardedContexts,
+                )
+            } else {
+                app.decisionEngine.evaluate(
+                    context = context,
+                    config = config,
+                    now = now,
+                    systemExemptPackages = systemExemptPackages,
+                    usageByPackage = usageByPackage,
+                    essentialPackages = essentialPackages,
+                    isLaunchablePackage = { InstalledAppsRepository.hasLauncherActivity(this, it) },
+                )
+            }
         } else {
             val visibleApps = collectVisibleAppPackages()
             if (eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
@@ -199,6 +224,7 @@ class AppBlockerAccessibilityService : AccessibilityService() {
                 usageByPackage = usageByPackage,
                 essentialPackages = essentialPackages,
                 isLaunchablePackage = { InstalledAppsRepository.hasLauncherActivity(this, it) },
+                secondaryContexts = secondaryGuardedContexts,
             )
         }
 
@@ -319,6 +345,45 @@ class AppBlockerAccessibilityService : AccessibilityService() {
                     scheduleIds = arrayListOf(),
                 )
             }
+        }
+
+        val collapseToHome = decision.source == BlockSource.TAMPER_PROTECTION || isInMultiWindowMode()
+        if (decision.source == BlockSource.TAMPER_PROTECTION &&
+            decision.tamperReason == TamperBlockReason.SYSTEM_BYPASS_SETTINGS
+        ) {
+            // Dismiss the reset dialog or popup menu, collapse split-screen, then show the block screen.
+            performGlobalAction(GLOBAL_ACTION_BACK)
+            mainHandler.postDelayed(
+                {
+                    if (isConnected) {
+                        performGlobalAction(GLOBAL_ACTION_HOME)
+                    }
+                },
+                50L,
+            )
+            mainHandler.postDelayed(
+                {
+                    if (isConnected) {
+                        runCatching { startActivity(blockIntent) }
+                    }
+                },
+                DISMISS_BEFORE_BLOCK_DELAY_MS,
+            )
+            return
+        }
+
+        if (collapseToHome) {
+            // Collapse Samsung Split Screen & Pop-up View at the WindowManager level first.
+            performGlobalAction(GLOBAL_ACTION_HOME)
+            mainHandler.postDelayed(
+                {
+                    if (isConnected) {
+                        runCatching { startActivity(blockIntent) }
+                    }
+                },
+                DISMISS_BEFORE_BLOCK_DELAY_MS,
+            )
+            return
         }
 
         try {
@@ -467,6 +532,11 @@ class AppBlockerAccessibilityService : AccessibilityService() {
             null
         }
         val usage = queryUsageIfNeeded(app, config, now, forceRefresh = true)
+        val secondaryGuardedContexts = if (shouldScanGuardedPackages(app, config, now)) {
+            buildGuardedContextsForVisibleWindows()
+        } else {
+            emptyList()
+        }
         val decision = app.decisionEngine.evaluateVisibleWindows(
             primaryContext = ForegroundContext(packageName = primaryPkg, currentUrl = currentUrl),
             visiblePackages = visible,
@@ -476,6 +546,7 @@ class AppBlockerAccessibilityService : AccessibilityService() {
             usageByPackage = usage,
             essentialPackages = essentialPackages,
             isLaunchablePackage = { InstalledAppsRepository.hasLauncherActivity(this, it) },
+            secondaryContexts = secondaryGuardedContexts,
         )
         if (decision is BlockDecision.Blocked) {
             if (resetDebounce) {
@@ -498,6 +569,81 @@ class AppBlockerAccessibilityService : AccessibilityService() {
         return packages
     }
 
+    private fun hasVisibleGuardedWindow(): Boolean {
+        val currentWindows = runCatching { windows }.getOrNull() ?: return false
+        for (window in currentWindows) {
+            val rootPkg = runCatching { window.root?.packageName?.toString() }.getOrNull()
+            if (rootPkg != null && rootPkg in GUARDED_TAMPER_PACKAGES) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun isInMultiWindowMode(): Boolean {
+        val currentWindows = runCatching { windows }.getOrNull() ?: return false
+        val metrics = resources.displayMetrics
+        val minFullWidth = (metrics.widthPixels * 0.75f).toInt()
+        val minFullHeight = (metrics.heightPixels * 0.75f).toInt()
+        val distinctPackages = HashSet<String>()
+        val bounds = Rect()
+        for (window in currentWindows) {
+            if (window.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
+            val rootPkg = runCatching { window.root?.packageName?.toString() }.getOrNull()
+            if (!rootPkg.isNullOrBlank() && rootPkg !in TRANSIENT_UI_PACKAGES) {
+                distinctPackages.add(rootPkg)
+                if (distinctPackages.size >= 2) {
+                    return true
+                }
+            }
+            window.getBoundsInScreen(bounds)
+            if (bounds.width() in 1 until minFullWidth || bounds.height() in 1 until minFullHeight) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun buildGuardedContextsForVisibleWindows(
+        excludePackage: String? = null,
+    ): List<ForegroundContext> {
+        val currentWindows = runCatching { windows }.getOrNull().orEmpty()
+        if (currentWindows.isEmpty()) return emptyList()
+
+        val grouped = LinkedHashMap<String, MutableList<AccessibilityWindowInfo>>()
+        for (window in currentWindows) {
+            val rootPkg = runCatching { window.root?.packageName?.toString() }.getOrNull() ?: continue
+            if (rootPkg !in GUARDED_TAMPER_PACKAGES || rootPkg == excludePackage) continue
+            grouped.getOrPut(rootPkg) { ArrayList(2) }.add(window)
+        }
+        if (grouped.isEmpty()) return emptyList()
+
+        val contexts = ArrayList<ForegroundContext>(grouped.size)
+        for ((pkg, pkgWindows) in grouped) {
+            val texts = ArrayList<String>(MAX_COLLECTED_TEXTS)
+            val seenTexts = HashSet<String>(MAX_COLLECTED_TEXTS)
+            var windowTitle: String? = null
+            for (window in pkgWindows) {
+                val cleanTitle = window.title?.toString()?.trim()
+                if (windowTitle == null && !cleanTitle.isNullOrEmpty()) {
+                    windowTitle = cleanTitle.take(MAX_TEXT_LENGTH)
+                }
+                val root = runCatching { window.root }.getOrNull() ?: continue
+                collectBoundedNodeTexts(root, texts, seenTexts)
+                if (texts.size >= MAX_COLLECTED_TEXTS) break
+            }
+            contexts.add(
+                ForegroundContext(
+                    packageName = pkg,
+                    className = if (pkg == lastSettingsPackage) lastSettingsActivityClass else null,
+                    windowTitle = windowTitle,
+                    visibleTexts = texts,
+                ),
+            )
+        }
+        return contexts
+    }
+
     private fun buildGuardedContext(
         pkg: String,
         effectiveClass: String?,
@@ -505,26 +651,49 @@ class AppBlockerAccessibilityService : AccessibilityService() {
         currentUrl: String? = null,
     ): ForegroundContext {
         val texts = ArrayList<String>(MAX_COLLECTED_TEXTS)
-        for (item in event.text) {
-            val s = item?.toString()?.trim()
-            if (!s.isNullOrEmpty() && texts.size < MAX_COLLECTED_TEXTS) {
-                texts.add(s.take(MAX_TEXT_LENGTH))
+        val seenTexts = HashSet<String>(MAX_COLLECTED_TEXTS)
+
+        fun addText(raw: CharSequence?) {
+            val s = raw?.toString()?.trim()
+            if (s.isNullOrEmpty()) return
+            val clipped = s.take(MAX_TEXT_LENGTH)
+            if (seenTexts.add(clipped) && texts.size < MAX_COLLECTED_TEXTS) {
+                texts.add(clipped)
             }
         }
 
-        val root = try {
-            rootInActiveWindow
-        } catch (_: Exception) {
-            null
-        }
-        val windowTitle = try {
-            root?.window?.title?.toString()?.trim()?.takeIf { it.isNotEmpty() }
-        } catch (_: Exception) {
-            null
+        for (item in event.text) addText(item)
+
+        var windowTitle: String? = null
+        fun collectWindow(root: AccessibilityNodeInfo, title: CharSequence?) {
+            val cleanTitle = title?.toString()?.trim()
+            if (windowTitle == null && !cleanTitle.isNullOrEmpty()) {
+                windowTitle = cleanTitle.take(MAX_TEXT_LENGTH)
+            }
+            collectBoundedNodeTexts(root, texts, seenTexts)
         }
 
-        if (root != null) {
-            collectBoundedNodeTexts(root, texts)
+        // Read the active window first, then every other visible window of the same package.
+        // A dialog can be a separate window that rootInActiveWindow does not point at.
+        val activeRoot = runCatching { rootInActiveWindow }.getOrNull()
+        val currentWindows = runCatching { windows }.getOrNull().orEmpty()
+        val activeRootPkg = runCatching { activeRoot?.packageName?.toString() }.getOrNull()
+        var activeRootProcessed = false
+        if (activeRoot != null && (activeRootPkg == null || activeRootPkg == pkg)) {
+            val activeTitle = runCatching { activeRoot.window?.title }.getOrNull()
+            collectWindow(activeRoot, activeTitle)
+            activeRootProcessed = true
+        }
+
+        val orderedWindows = currentWindows.sortedByDescending { it.isActive }
+        for (window in orderedWindows) {
+            // Popup menus are separate windows, so match on package instead of window type.
+            val root = runCatching { window.root }.getOrNull() ?: continue
+            val rootPkg = runCatching { root.packageName?.toString() }.getOrNull()
+            if (rootPkg != pkg) continue
+            if (window.isActive && activeRootProcessed) continue
+            collectWindow(root, window.title)
+            if (texts.size >= MAX_COLLECTED_TEXTS) break
         }
 
         return ForegroundContext(
@@ -598,26 +767,35 @@ class AppBlockerAccessibilityService : AccessibilityService() {
         return null
     }
 
-    private fun collectBoundedNodeTexts(root: AccessibilityNodeInfo, out: MutableList<String>) {
+    private fun collectBoundedNodeTexts(
+        root: AccessibilityNodeInfo,
+        out: MutableList<String>,
+        seenTexts: MutableSet<String>,
+    ) {
         val queue = ArrayDeque<AccessibilityNodeInfo>(MAX_NODES_VISITED)
         queue.addLast(root)
         var visited = 0
+        var addedFromWindow = 0
 
-        while (queue.isNotEmpty() && visited < MAX_NODES_VISITED && out.size < MAX_COLLECTED_TEXTS) {
+        while (queue.isNotEmpty() && visited < MAX_NODES_VISITED &&
+            out.size < MAX_COLLECTED_TEXTS && addedFromWindow < MAX_TEXTS_PER_WINDOW
+        ) {
             val node = queue.removeFirst()
             visited++
 
             val text = node.text?.toString()?.trim()
-            if (!text.isNullOrEmpty()) {
-                out.add(text.take(MAX_TEXT_LENGTH))
+            val candidate = if (!text.isNullOrEmpty()) {
+                text
             } else {
-                val desc = node.contentDescription?.toString()?.trim()
-                if (!desc.isNullOrEmpty() && out.size < MAX_COLLECTED_TEXTS) {
-                    out.add(desc.take(MAX_TEXT_LENGTH))
+                node.contentDescription?.toString()?.trim()
+            }
+            if (!candidate.isNullOrEmpty()) {
+                val clipped = candidate.take(MAX_TEXT_LENGTH)
+                if (seenTexts.add(clipped) && out.size < MAX_COLLECTED_TEXTS) {
+                    out.add(clipped)
+                    addedFromWindow++
                 }
             }
-
-            if (out.size >= MAX_COLLECTED_TEXTS) break
 
             val childCount = node.childCount
             for (i in 0 until childCount) {
@@ -657,11 +835,13 @@ class AppBlockerAccessibilityService : AccessibilityService() {
         private const val BLOCK_DEBOUNCE_MS = 350L
         private const val BREAK_RECHECK_BUFFER_MS = 150L
         private const val MAX_IN_PROCESS_BOUNDARY_DELAY_MS = 24L * 60L * 60L * 1000L
-        private const val CONTENT_SCAN_THROTTLE_MS = 150L
-        private const val WINDOWS_SCAN_THROTTLE_MS = 150L
-        private const val MAX_NODES_VISITED = 120
-        private const val MAX_COLLECTED_TEXTS = 45
-        private const val MAX_TEXT_LENGTH = 80
+        private const val DISMISS_BEFORE_BLOCK_DELAY_MS = 100L
+        private const val CONTENT_SCAN_THROTTLE_MS = 50L
+        private const val WINDOWS_SCAN_THROTTLE_MS = 50L
+        private const val MAX_NODES_VISITED = 150
+        private const val MAX_COLLECTED_TEXTS = 160
+        private const val MAX_TEXTS_PER_WINDOW = 60
+        private const val MAX_TEXT_LENGTH = 260
 
         private val GUARDED_TAMPER_PACKAGES: Set<String> = buildSet {
             add(PasswordTamperPolicy.SETTINGS_PACKAGE)

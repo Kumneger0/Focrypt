@@ -719,19 +719,85 @@ class PasswordTamperPolicyTest {
         )
         assertNull(policy.evaluateTamperBlock(aospResetDialog, activeGuardConfig, emptyList(), nowMs))
 
-        // No false positives on Apps overflow menu or System menu
+        // Samsung One UI title-less confirmation dialog (omits "Reset app preferences" header)
+        val samsungTitlelessResetDialog = ForegroundContext(
+            packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+            className = "com.android.settings.SubSettings",
+            visibleTexts = listOf(
+                "This will reset all your preferences for:\n\n" +
+                    "• Disabled apps\n" +
+                    "• Notification restrictions for apps\n" +
+                    "• Default apps\n" +
+                    "• Background data restrictions for apps\n" +
+                    "• Permission restrictions\n\n" +
+                    "You won't lose your existing app data.",
+                "Cancel",
+                "Reset",
+            ),
+        )
+        assertEquals(
+            TamperBlockReason.SYSTEM_BYPASS_SETTINGS,
+            policy.evaluateTamperBlock(samsungTitlelessResetDialog, locked, emptyList(), nowMs)?.tamperReason,
+        )
+        assertEquals(
+            TamperBlockReason.SYSTEM_BYPASS_SETTINGS,
+            policy.evaluateTamperBlock(samsungTitlelessResetDialog, activeGuardConfig, listOf(activeSchedule), nowMs)?.tamperReason,
+        )
+
+        // General Samsung Apps screen stays accessible
         assertNull(
             policy.evaluateTamperBlock(
                 ForegroundContext(
                     packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
-                    className = "android.widget.PopupWindow",
-                    visibleTexts = listOf("Show system", "Reset app preferences"),
+                    className = "com.android.settings.SubSettings",
+                    windowTitle = "Apps",
+                    visibleTexts = listOf("Apps", "Choose default apps", "Samsung app settings", "Your apps (135)"),
                 ),
                 locked,
                 emptyList(),
                 nowMs,
             ),
         )
+
+        // Dialog is blocked by its class even when the wording differs from AOSP.
+        val dialogByClass = ForegroundContext(
+            packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+            className = "android.app.AlertDialog",
+            visibleTexts = listOf("Reset app preferences", "Cancel", "Reset"),
+        )
+        assertEquals(
+            TamperBlockReason.SYSTEM_BYPASS_SETTINGS,
+            policy.evaluateTamperBlock(dialogByClass, locked, emptyList(), nowMs)?.tamperReason,
+        )
+
+        // The Apps overflow menu that holds the reset item is blocked, so it can be closed.
+        val appsOverflowMenu = ForegroundContext(
+            packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+            className = "android.widget.PopupWindow",
+            visibleTexts = listOf("Show system", "Reset app preferences"),
+        )
+        assertEquals(
+            TamperBlockReason.SYSTEM_BYPASS_SETTINGS,
+            policy.evaluateTamperBlock(appsOverflowMenu, locked, emptyList(), nowMs)?.tamperReason,
+        )
+        assertEquals(
+            TamperBlockReason.SYSTEM_BYPASS_SETTINGS,
+            policy.evaluateTamperBlock(appsOverflowMenu, activeGuardConfig, listOf(activeSchedule), nowMs)?.tamperReason,
+        )
+        assertNull(policy.evaluateTamperBlock(appsOverflowMenu, activeGuardConfig, emptyList(), nowMs))
+
+        // Compose popup menus report a generic view class; the menu label still blocks it.
+        val composeResetMenu = ForegroundContext(
+            packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+            className = "android.view.ViewGroup",
+            visibleTexts = listOf("Show system", "Reset app preferences"),
+        )
+        assertEquals(
+            TamperBlockReason.SYSTEM_BYPASS_SETTINGS,
+            policy.evaluateTamperBlock(composeResetMenu, locked, emptyList(), nowMs)?.tamperReason,
+        )
+
+        // System menu with a "Reset options" row stays accessible (no false positive).
         assertNull(
             policy.evaluateTamperBlock(
                 ForegroundContext(
@@ -885,6 +951,62 @@ class PasswordTamperPolicyTest {
                     className = "com.android.settings.SubSettings",
                     windowTitle = "Usage access",
                     visibleTexts = listOf("Usage access", "Digital Wellbeing", "Permit usage access"),
+                ),
+                locked,
+                emptyList(),
+                nowMs,
+            ),
+        )
+    }
+
+    @Test
+    fun blocksSamsungSplitScreenTwoPaneAccessibilityAndDeviceAdminUnderHomepageClass() {
+        val locked = lockedConfig()
+
+        // Samsung One UI Accessibility detail page in split-screen (windowTitle="Settings", hosted under homepage class)
+        assertEquals(
+            TamperBlockReason.ACCESSIBILITY_SETTINGS,
+            policy.evaluateTamperBlock(
+                ForegroundContext(
+                    packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+                    className = "com.android.settings.homepage.SettingsHomepageActivity",
+                    windowTitle = "Settings",
+                    visibleTexts = listOf(
+                        "Focrypt App Blocker",
+                        "On",
+                        "Focrypt App Blocker shortcut",
+                        "Detects when a user-selected blocked app or website enters the foreground",
+                    ),
+                ),
+                locked,
+                emptyList(),
+                nowMs,
+            )?.tamperReason,
+        )
+
+        // Samsung two-pane Device Admin detail page under SettingsHomepageActivity
+        assertEquals(
+            TamperBlockReason.DEVICE_ADMIN,
+            policy.evaluateTamperBlock(
+                ForegroundContext(
+                    packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+                    className = "com.android.settings.homepage.SettingsHomepageActivity",
+                    windowTitle = "Settings",
+                    visibleTexts = listOf("Device admin apps", "Focrypt", "Deactivate"),
+                ),
+                locked,
+                emptyList(),
+                nowMs,
+            )?.tamperReason,
+        )
+
+        // Plain SettingsHomepageActivity remains unblocked
+        assertNull(
+            policy.evaluateTamperBlock(
+                ForegroundContext(
+                    packageName = PasswordTamperPolicy.SETTINGS_PACKAGE,
+                    className = "com.android.settings.homepage.SettingsHomepageActivity",
+                    visibleTexts = listOf("Connections", "Developer options", "Date and time", "Display"),
                 ),
                 locked,
                 emptyList(),

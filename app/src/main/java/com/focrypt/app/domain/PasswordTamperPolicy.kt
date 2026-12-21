@@ -125,12 +125,13 @@ class PasswordTamperPolicy(
         if ("deviceadmin" in clsLower) {
             return TamperBlockReason.DEVICE_ADMIN
         }
-        if (!isHomepage && (
-                "device admin apps" in combinedText ||
-                    "device administrator" in combinedText ||
-                    "deactivate this device admin" in combinedText ||
-                    (selfAppLower in combinedText && "deactivate" in combinedText)
-                )
+        if ("device admin apps" in combinedText ||
+            "device administrator" in combinedText ||
+            "deactivate this device admin" in combinedText ||
+            (selfAppLower in combinedText && (
+                "deactivate" in combinedText ||
+                    "remove active admin" in combinedText
+                ))
         ) {
             return TamperBlockReason.DEVICE_ADMIN
         }
@@ -187,7 +188,7 @@ class PasswordTamperPolicy(
         }
 
         val mentionsSelf = selfAppLower in combinedText || selfPkgLower in combinedText
-        if (!isHomepage && mentionsSelf) {
+        if (mentionsSelf) {
             val onSpecialAccessSelfDetail =
                 "permit usage access" in combinedText ||
                     "permit access to app usage data" in combinedText ||
@@ -219,25 +220,49 @@ class PasswordTamperPolicy(
             val onSelfDetailPage = selfAppLower in titleLower ||
                 "use $selfAppLower" in combinedText ||
                 "turn off $selfAppLower" in combinedText ||
-                "stop $selfAppLower" in combinedText
+                "stop $selfAppLower" in combinedText ||
+                "$selfAppLower shortcut" in combinedText ||
+                "$selfAppLower app blocker shortcut" in combinedText ||
+                "about $selfAppLower" in combinedText ||
+                "detects when a user-selected blocked app" in combinedText ||
+                "does not transmit any data" in combinedText ||
+                "full control of your device" in combinedText
             if (onSelfDetailPage) {
                 return TamperBlockReason.ACCESSIBILITY_SETTINGS
             }
         }
 
-        if (!isHomepage) {
-            val isResetAppPreferencesDialog = "reset app preferences?" in combinedText ||
-                ("reset app preferences" in combinedText && (
+        val isDialogClass = "alertdialog" in clsLower || "dialog" in clsLower
+        val isResetAppPreferencesDialog = "reset app preferences?" in combinedText ||
+            "reset all your preferences for" in combinedText ||
+            "reset all preferences for" in combinedText ||
+            ("disabled apps" in combinedText && "permission restrictions" in combinedText) ||
+            ("background data restrictions for apps" in combinedText && "reset" in combinedText) ||
+            ("reset app preferences" in combinedText && (
+                isDialogClass ||
                     "reset apps" in combinedText ||
-                        "reset all preferences" in combinedText ||
-                        "permission restrictions" in combinedText ||
-                        "disabled apps" in combinedText ||
-                        "background data" in combinedText
-                    ))
+                    "reset all preferences" in combinedText ||
+                    "permission restrictions" in combinedText ||
+                    "disabled apps" in combinedText ||
+                    "background data" in combinedText
+                ))
+        if (isResetAppPreferencesDialog || "reset accessibility settings" in combinedText) {
+            return TamperBlockReason.SYSTEM_BYPASS_SETTINGS
+        }
+
+        if (!isHomepage) {
+            // Close the Apps overflow menu that holds the "Reset app preferences" item.
+            // Compose popups report a generic view class, so also match the menu label.
+            val isResetMenuPopup = "reset app preferences" in combinedText && (
+                "popupwindow" in clsLower ||
+                    "popupmenu" in clsLower ||
+                    "show system" in combinedText
+                )
             val isResetOptionsScreen = "resetdashboard" in clsLower ||
+                "resetapppreferences" in clsLower ||
+                "resetoptions" in clsLower ||
                 "reset options" in titleLower ||
                 textsLower.take(2).any { it == "reset options" } ||
-                "reset accessibility settings" in combinedText ||
                 ("reset app preferences" in combinedText && (
                     "reset wi-fi" in combinedText ||
                         "reset mobile" in combinedText ||
@@ -246,7 +271,7 @@ class PasswordTamperPolicy(
                         "factory data reset" in combinedText ||
                         "reset all settings" in combinedText
                     ))
-            if (isResetAppPreferencesDialog || isResetOptionsScreen) {
+            if (isResetMenuPopup || isResetOptionsScreen) {
                 return TamperBlockReason.SYSTEM_BYPASS_SETTINGS
             }
         }
